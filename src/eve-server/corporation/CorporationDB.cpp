@@ -1017,7 +1017,7 @@ PyRep* CorporationDB::GetCorpRoleGroups()
 void CorporationDB::DeleteTitle(uint32 corpID, uint16 titleID)
 {
     DBerror err;
-    sDatabase.RunQuery(err, "DELETE FROM crpRoleTitles WHERE corpID = %u AND titleID = %u", corpID, titleID);
+    sDatabase.RunQuery(err, "DELETE FROM crpRoleTitles WHERE corporationID = %u AND titleID = %u", corpID, titleID);
     std::string title = "Untitled ";
     title += std::to_string(log2(titleID) + 1);
     sDatabase.RunQuery(err, "INSERT INTO crpRoleTitles (corporationID, titleID, titleName) VALUES (%u,%u,'%s')", corpID, titleID, title.c_str());

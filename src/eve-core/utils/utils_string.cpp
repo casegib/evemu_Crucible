@@ -174,27 +174,13 @@ void ListToINString( const std::vector<int32>& ints, std::string& into, const ch
         return;
     }
 
-    /*
-     * Some small theory about numbers to strings
-     *
-     * the max size of a number converted to
-     * a string is:
-     * uint32 -1 results in
-     * "4294967295" which is 10 characters.
-     */
-    size_t format_index = into.size();
-    into.resize( format_index + ints.size() * ( 10 + 1 ) );
-
-    std::vector<int32>::const_iterator cur, end;
-    cur = ints.begin();
-    end = ints.end();
-    for(; cur != end; ++cur)
+    // Appends to whatever is already in the string. The result must not carry any
+    // padding: an embedded NUL cuts the query short as soon as more SQL is added.
+    for( std::vector<int32>::const_iterator cur = ints.begin(); cur != ints.end(); ++cur )
     {
-        if( ( cur + 1 ) != end )
-            format_index += snprintf( &into[ format_index ], 12, "%i,", *cur );
-        else
-            // last value to be printed
-            format_index += snprintf( &into[ format_index ], 11, "%i", *cur );
+        if( cur != ints.begin() )
+            into += ',';
+        into += std::to_string( *cur );
     }
 }
 

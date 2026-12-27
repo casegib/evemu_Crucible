@@ -249,14 +249,15 @@ PyRep *ConfigDB::GetMultiLocationsEx(const std::vector<int32>& entityIDs)
 
     // The client primes a single cache from mixed batches, so all name
     // sources must contribute to the same six-column result.
+    // The ID columns differ in signedness. Without the cast, a mixed UNION returns decimals.
     append(staticItems,
-        "SELECT itemID AS locationID, itemName AS locationName,"
+        "SELECT CAST(itemID AS SIGNED) AS locationID, itemName AS locationName,"
         " x, y, z, itemNameID AS locationNameID FROM mapDenormalize WHERE itemID");
     append(dynamicItems,
-        "SELECT itemID AS locationID, itemName AS locationName,"
+        "SELECT CAST(itemID AS SIGNED) AS locationID, itemName AS locationName,"
         " x, y, z, NULL AS locationNameID FROM entity WHERE itemID");
     append(asteroidItems,
-        "SELECT a.itemID AS locationID,"
+        "SELECT CAST(a.itemID AS SIGNED) AS locationID,"
         " CASE WHEN a.itemName IS NULL OR a.itemName = '' OR LOCATE('{asteroidType}', a.itemName) > 0"
         " THEN COALESCE(NULLIF(t.typeName, ''), 'Asteroid') ELSE a.itemName END AS locationName,"
         " a.x, a.y, a.z, NULL AS locationNameID FROM sysAsteroids AS a"
