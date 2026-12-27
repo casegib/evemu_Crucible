@@ -227,6 +227,20 @@ PyRep* ClientSession::_GetCurrent(const char* name) const
     return tuple->GetItem(1);
 }
 
+// Hashes are only 32 bits wide, so different values can share one. Compare the values themselves.
+static bool IsSameValue(PyRep* a, PyRep* b)
+{
+    if (a->GetType() != b->GetType())
+        return false;
+    if (a->IsInt() || a->IsLong())
+        return PyRep::IntegerValue(a) == PyRep::IntegerValue(b);
+    if (a->IsString() || a->IsWString())
+        return PyRep::StringContent(a) == PyRep::StringContent(b);
+    if (a->IsFloat())
+        return PyRep::FloatValue(a) == PyRep::FloatValue(b);
+    return a->hash() == b->hash();
+}
+
 void ClientSession::_Set(const char* name, PyRep* value)
 {
     PyTuple* tuple(_GetValueTuple(name)); // copy c'tor
@@ -236,7 +250,7 @@ void ClientSession::_Set(const char* name, PyRep* value)
     }
 
     PyRep* current(tuple->GetItem(1)); // copy c'tor
-    if (value->hash() != current->hash()) {
+    if (!IsSameValue(value, current)) {
         PyIncRef(current);
         tuple->SetItem(0, current);
         tuple->SetItem(1, value);

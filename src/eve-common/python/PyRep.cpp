@@ -233,45 +233,14 @@ bool PyLong::visit( PyVisitor& v ) const
 
 int32 PyLong::hash() const
 {
-#define PyLong_SHIFT    15
-#define PyLong_BASE     (1 << PyLong_SHIFT)
-#define PyLong_MASK     ((int)(PyLong_BASE - 1))
-
-#define LONG_BIT_PyLong_SHIFT    (8*sizeof(long) - PyLong_SHIFT)
-
-    long x=0;
-    int i=8, sign=1;
-
-    /* This is designed so that Python ints and longs with the
-    same value hash to the same value, otherwise comparisons
-    of mapping keys will turn out weird */
-    if (i < 0 ) {
-        sign = -1;
-        i = -(i);
-    }
-    /* The following loop produces a C long x such that (unsigned long)x
-    is congruent to the absolute value of v modulo ULONG_MAX.  The
-    resulting x is nonzero if and only if v is. */
-    while( --i >= 0 ) {
-        /* Force a native long #-bits (32 or 64) circular shift */
-        x = ((x << PyLong_SHIFT) & ~PyLong_MASK) | ((x >> LONG_BIT_PyLong_SHIFT) & PyLong_MASK);
-        x += ((uint8*)&mValue)[i];// v->ob_digit[i];
-        /* If the addition above overflowed (thinking of x as
-        unsigned), we compensate by incrementing.  This preserves
-        the value modulo ULONG_MAX. */
-        if ((unsigned long)x < ((uint8*)&mValue)[i] )//v->ob_digit[i])
-            x++;
-    }
-    x = x * sign;
-    if (x == -1 )
+    // PyDict treats keys with equal hashes as the same key, so every bit of the value has to count.
+    // Values that fit a PyInt must also hash the same as that PyInt.
+    int32 x = static_cast<int32>(mValue);
+    if (x != mValue)
+        x ^= static_cast<int32>(mValue >> 32);
+    if (x == -1)
         x = -2;
     return x;
-
-#undef PyLong_SHIFT
-#undef PyLong_BASE
-#undef PyLong_MASK
-
-#undef LONG_BIT_PyLong_SHIFT
 }
 
 /************************************************************************/
