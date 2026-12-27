@@ -133,7 +133,8 @@ PyResult RamProxyService::InstallJob(PyCallArgs &call, PyRep* locationData, PyRe
     call.Dump(MANUF__DUMP);
 
     Call_InstallJob args;
-    if (!args.Decode(&call.tuple)) {
+    // args borrows its list fields from call.tuple, so call.tuple must not be consumed here
+    if (!args.Decode(call.tuple)) {
         codelog(SERVICE__ERROR, "%s: Failed to decode arguments.", GetName());
         return nullptr;
     }

@@ -256,6 +256,7 @@ PyResult TradeBound::Add(PyCallArgs &call, PyInt* itemID, PyInt* containerID) {
 
     itemRef->Move(tradeContainerID, (EVEItemFlags)flag, true);
 
+    PyIncRef(containerID);  // borrowed from the call arguments
     PyDict* dict = new PyDict();
         dict->SetItem(new PyInt(Inv::Update::Location), containerID);
 
@@ -307,6 +308,7 @@ PyResult TradeBound::MultiAdd(PyCallArgs &call, PyList* itemIDs, PyInt* containe
     if (call.byname.find("flag") != call.byname.end())
         flag = PyRep::IntegerValueU32(call.byname.find("flag")->second);
 
+    PyIncRef(containerID);  // borrowed from the call arguments
     PyDict* dict = new PyDict();
         dict->SetItem(new PyInt(Inv::Update::Location), containerID);
 
@@ -349,6 +351,7 @@ PyResult TradeBound::MultiAdd(PyCallArgs &call, PyList* itemIDs, PyInt* containe
         pTSes->m_tradelist.insert(pTSes->m_tradelist.end(), mTI);
         itemRef->Move(tradeContID, (EVEItemFlags)flag, true);
 
+        PyIncRef(header);   // each row owns a reference to the shared header
         PyPackedRow* row = new PyPackedRow(header);
             row->SetField("itemID",        new PyLong(mTI.itemID));
             row->SetField("typeID",        new PyInt(mTI.typeID));
@@ -361,6 +364,7 @@ PyResult TradeBound::MultiAdd(PyCallArgs &call, PyList* itemIDs, PyInt* containe
             row->SetField("customInfo",    new PyString(mTI.customInfo));
         PyTuple* tuple = new PyTuple(2);
             tuple->SetItem(0, row);
+            PyIncRef(dict); // dict is shared by every notification sent from this loop
             tuple->SetItem(1, dict);
         PyIncRef(tuple);
         // now send it, bypassing the extra shit and wrong dest name added in Client::SendNotification
@@ -410,6 +414,7 @@ PyResult TradeBound::List(PyCallArgs &call) {
 
     DBRowDescriptor* header = sDataMgr.CreateHeader();
     for (auto cur : pTSes->m_tradelist) {
+        PyIncRef(header);   // each row owns a reference to the shared header
         PyPackedRow* row = new PyPackedRow( header );
             row->SetField("itemID",        new PyLong(cur.itemID));
             row->SetField("typeID",        new PyInt(cur.typeID));
@@ -422,6 +427,7 @@ PyResult TradeBound::List(PyCallArgs &call) {
             row->SetField("customInfo",    new PyString(cur.customInfo));
         list->AddItem(row);
     }
+    PyDecRef(header);
 
     PyTuple* tuple2 = new PyTuple(1);
         tuple2->SetItem(0, list);

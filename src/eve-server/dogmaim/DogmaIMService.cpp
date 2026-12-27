@@ -110,16 +110,23 @@ PyResult DogmaIMBound::CharGetInfo(PyCallArgs& call) {
 }
 
 PyResult DogmaIMBound::ClearTargets(PyCallArgs& call) {
+    // docked characters have no ship entity in space
+    if (call.client->GetShipSE() == nullptr)
+        return nullptr;
     call.client->GetShipSE()->TargetMgr()->ClearTargets();
     //call.client->GetShipSE()->TargetMgr()->OnTarget(nullptr, TargMgr::Mode::Clear, TargMgr::Msg::ClientReq);
     return nullptr;
 }
 
 PyResult DogmaIMBound::GetTargets(PyCallArgs& call) {
+    if (call.client->GetShipSE() == nullptr)
+        return new PyList();
     return call.client->GetShipSE()->TargetMgr()->GetTargets();
 }
 
 PyResult DogmaIMBound::GetTargeters(PyCallArgs& call) {
+    if (call.client->GetShipSE() == nullptr)
+        return new PyList();
     return call.client->GetShipSE()->TargetMgr()->GetTargeters();
 }
 

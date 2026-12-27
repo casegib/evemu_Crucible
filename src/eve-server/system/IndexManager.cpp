@@ -58,6 +58,9 @@ PyResult IndexManager::GetDevelopmentIndicesForSystem(PyCallArgs& call, PyInt* s
     //CRowSet *rowset = new CRowSet(&header);
 
     SovereigntyData sovData = svDataMgr.GetSovereigntyData(solarSystemID->value());
+    // each row owns a reference to the shared header
+    PyIncRef(header);
+    PyIncRef(header);
     PyPackedRow *row1 = new PyPackedRow(header);
     PyPackedRow *row2 = new PyPackedRow(header);
     PyPackedRow *row3 = new PyPackedRow(header);

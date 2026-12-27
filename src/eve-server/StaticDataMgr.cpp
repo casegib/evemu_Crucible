@@ -1449,6 +1449,7 @@ PyDict* StaticDataMgr::SetBPMatlType(int8 catID, uint16 typeID, uint16 prodID)
         ramMatls.clear();
         GetRamMaterials(prodID, ramMatls);
         for (auto cur : ramMatls) {
+            PyIncRef(header);   // each row owns a reference to the shared header
             PyPackedRow* row = new PyPackedRow(header);
                 row->SetField("quantity",        new PyInt(cur.quantity));
                 row->SetField("requiredTypeID",  new PyInt(cur.materialTypeID));
@@ -1466,6 +1467,7 @@ PyDict* StaticDataMgr::SetBPMatlType(int8 catID, uint16 typeID, uint16 prodID)
     GetRamRequirements(typeID, ramReqs);
     //GetRamRequirements(prodID, ramReqs);
     for (auto cur : ramReqs) {
+        PyIncRef(header);   // each row owns a reference to the shared header
         PyPackedRow* row = new PyPackedRow(header);
             row->SetField("quantity",        new PyInt(cur.quantity));
             row->SetField("requiredTypeID",  new PyInt(cur.requiredTypeID));
@@ -1553,14 +1555,17 @@ PyDict* StaticDataMgr::SetBPMatlType(int8 catID, uint16 typeID, uint16 prodID)
         PyDict* Manufacturing = new PyDict();
             Manufacturing->SetItemString("skills", skillListManuf);
             Manufacturing->SetItemString("rawMaterials", matlListManuf);
+            PyIncRef(header);   // the rowset owns a reference to the shared header
             CRowSet *rowset = new CRowSet(&header);
             PyList::const_iterator itr = extraListManuf->begin();
             for (; itr != extraListManuf->end(); ++itr) {
                 PyPackedRow* from = (*itr)->AsPackedRow();
                 PyPackedRow* into = rowset->NewRow();
-                into->SetField((uint32)0, from->GetField(0));
-                into->SetField((uint32)1, from->GetField(1));
-                into->SetField((uint32)2, from->GetField(2));
+                // both rows hold the same field objects
+                for (uint32 i = 0; i < 3; ++i) {
+                    PyIncRef(from->GetField(i));
+                    into->SetField(i, from->GetField(i));
+                }
             }
         Manufacturing->SetItemString("extras", rowset);     // have to build a crowset for this
         rsp->SetItem(new PyInt(1), new PyObject("util.KeyVal", Manufacturing));
@@ -1597,14 +1602,17 @@ PyDict* StaticDataMgr::SetBPMatlType(int8 catID, uint16 typeID, uint16 prodID)
         PyDict* Duplicating = new PyDict();
             Duplicating->SetItemString("skills", skillListDup);
             Duplicating->SetItemString("rawMaterials", matlListDup);
+            PyIncRef(header);   // the rowset owns a reference to the shared header
             CRowSet *rowset = new CRowSet(&header);
             PyList::const_iterator itr = extraListDup->begin();
             for (; itr != extraListDup->end(); ++itr) {
                 PyPackedRow* from = (*itr)->AsPackedRow();
                 PyPackedRow* into = rowset->NewRow();
-                into->SetField((uint32)0, from->GetField(0));
-                into->SetField((uint32)1, from->GetField(1));
-                into->SetField((uint32)2, from->GetField(2));
+                // both rows hold the same field objects
+                for (uint32 i = 0; i < 3; ++i) {
+                    PyIncRef(from->GetField(i));
+                    into->SetField(i, from->GetField(i));
+                }
             }
         Duplicating->SetItemString("extras", rowset);    // have to build a crowset for this
         rsp->SetItem(new PyInt(6), new PyObject("util.KeyVal", Duplicating));
@@ -1651,6 +1659,7 @@ PyDict* StaticDataMgr::SetBPMatlType(int8 catID, uint16 typeID, uint16 prodID)
     PyDecRef(skillListInvent);
     PyDecRef(mtCRowSet);
     */
+    PyDecRef(header);
 
     return rsp;
 }

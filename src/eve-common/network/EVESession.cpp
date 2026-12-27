@@ -152,13 +152,14 @@ PyPacket* EVEClientSession::_HandleCommand(PyRep* rep) {
 
 PyPacket* EVEClientSession::_HandleCrypto(PyRep* rep) {
     CryptoRequestPacket cr;
-    if (!cr.Decode(&rep)) {
+    // cr borrows keyParams from rep, so rep is released only after it has been verified
+    if (!cr.Decode(rep)) {
         sLog.Error("_HandleCrypto", "%s: Received invalid crypto request!", GetAddress().c_str());
     } else if (_VerifyCrypto(cr)) {
         mPacketHandler = &EVEClientSession::_HandleAuthentication;
     }
 
-    //PySafeDecRef(rep);
+    PySafeDecRef(rep);
     // recurse
     return PopPacket();
 }
