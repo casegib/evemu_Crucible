@@ -149,8 +149,7 @@ PyResult Command_pop(Client* who, CommandDB* db, EVEServiceManager &services, co
     n.args[ key ] = new PyString(text);
 
     PyTuple* t = n.Encode();
-    who->SendNotification("OnRemoteMessage", "charid", &t);
-    PySafeDecRef(t);
+    who->SendNotification("OnRemoteMessage", "charid", &t);   // consumes t
 
     return new PyString("Message sent.");
 }

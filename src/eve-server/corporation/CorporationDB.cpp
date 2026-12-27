@@ -140,16 +140,17 @@ PyObject *CorporationDB::ListStationCorps(uint32 station_id) {
     DBQueryResult res;
     if (!sDatabase.RunQuery(res,
         "SELECT "
-        "   corporationID,corporationName,description,shares,graphicID,"
-        "   memberCount,ceoID,stationID,raceID,corporationType,creatorID,"
-        "   hasPlayerPersonnelManager,tickerName,sendCharTerminationMessage,"
-        "   shape1,shape2,shape3,color1,color2,color3,typeface,memberLimit,"
-        "   allowedMemberRaceIDs,url,taxRate,minimumJoinStanding,division1,"
-        "   division2,division3,division4,division5,division6,division7,"
-        "   allianceID,deleted,isRecruiting"
-        " FROM crpCorporation"
+        "   c.corporationID,c.corporationName,c.description,c.shares,c.graphicID,"
+        "   c.memberCount,c.ceoID,c.stationID,c.raceID,c.corporationType,c.creatorID,"
+        "   c.hasPlayerPersonnelManager,c.tickerName,c.sendCharTerminationMessage,"
+        "   c.shape1,c.shape2,c.shape3,c.color1,c.color2,c.color3,c.typeface,c.memberLimit,"
+        "   c.allowedMemberRaceIDs,c.url,c.taxRate,c.minimumJoinStanding,w.division1,"
+        "   w.division2,w.division3,w.division4,w.division5,w.division6,w.division7,"
+        "   c.allianceID,c.deleted,c.isRecruiting"
+        " FROM crpCorporation AS c"
+        "  LEFT JOIN crpWalletDivisons AS w USING (corporationID)"
 //no idea what the criteria should be here...
-        " WHERE stationID=%u",
+        " WHERE c.stationID=%u",
             station_id
     ))
     {
@@ -172,7 +173,7 @@ PyObject *CorporationDB::ListStationOwners(uint32 stationID) {
         //"  c.corporationID AS ownerNameID,"
         "  cs.gender"
         " FROM staStations AS s"
-        "  LEFT JOIN crpCorporation AS c ON cs.corporationID = c.corporationID"
+        "  LEFT JOIN crpCorporation AS c ON c.corporationID = s.corporationID"
         "  LEFT JOIN chrNPCCharacters AS cs ON cs.characterID = c.ceoID"
         " WHERE s.stationID = %u", stationID ))
     {

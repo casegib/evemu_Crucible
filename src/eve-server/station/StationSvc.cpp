@@ -54,6 +54,8 @@ PyResult StationSvc::GetSolarSystem(PyCallArgs &call, PyInt* solarSystemID) {
 
     if (!this->m_cache->IsCacheLoaded(method_id)) {
         PyPackedRow *t = SystemDB::GetSolarSystemPackedRow(solarSystemID->value());
+        if (t == nullptr)
+            return nullptr; // unknown system.  error already logged
 
         this->m_cache->GiveCache(method_id, (PyRep **)&t);
     }

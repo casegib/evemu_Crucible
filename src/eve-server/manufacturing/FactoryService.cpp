@@ -66,6 +66,11 @@ PyResult FactoryService::GetMaterialCompositionOfItemType(PyCallArgs &call, PyIn
 }
 
 PyResult FactoryService::GetBlueprintAttributes(PyCallArgs &call, PyInt* blueprintID) {
+    // GetBlueprintRef() casts without checking the item type
+    InventoryItemRef iRef = sItemFactory.GetItemRef(blueprintID->value());
+    if (iRef.get() == nullptr or iRef->categoryID() != EVEDB::invCategories::Blueprint)
+        return nullptr;
+
     BlueprintRef bRef = sItemFactory.GetBlueprintRef(blueprintID->value());
     if (bRef.get() == nullptr)
         return nullptr;

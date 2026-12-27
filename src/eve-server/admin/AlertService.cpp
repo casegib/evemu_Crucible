@@ -38,7 +38,8 @@ AlertService::AlertService() :
     this->Add("SendClientStackTraceAlert", &AlertService::SendClientStackTraceAlert);
 
     if (sConfig.debug.StackTrace or is_log_enabled(CLIENT__STACK_TRACE))
-        traceLogger = new PyTraceLog("evemu_client_stack_trace.txt", true, true);
+        // use the log directory; the working directory is often read-only (e.g. in Docker)
+        traceLogger = new PyTraceLog((sConfig.files.logDir + "evemu_client_stack_trace.txt").c_str(), true, true);
 }
 
 AlertService::~AlertService()
@@ -108,7 +109,7 @@ PyResult AlertService::SendClientStackTraceAlert(PyCallArgs &call, PyTuple* stac
     //call.Dump(CLIENT__CALL_DUMP);
     //  self.stacktraceLogMode[stackID[0]] = sm.ProxySvc('alert').SendClientStackTraceAlert(stackID, stackTrace, mode, nextErrorKeyHash)
 
-  if (sConfig.debug.StackTrace or is_log_enabled(CLIENT__STACK_TRACE))
+  if (traceLogger != nullptr)
     traceLogger->logTrace(*call.tuple);
 
     return PyStatic.NewNone();

@@ -268,7 +268,11 @@ PyResult ShipBound::ActivateShip(PyCallArgs &call, PyInt* newShipID, std::option
         return nullptr;
     }
     Client* pClient = call.client;
-    ShipItemRef newShipRef = sItemFactory.GetShipRef(newShipID->value());
+    ShipItemRef newShipRef(nullptr);
+    // GetShipRef() casts without checking the item type
+    InventoryItemRef iRef = sItemFactory.GetItemRef(newShipID->value());
+    if (iRef.get() != nullptr and iRef->categoryID() == EVEDB::invCategories::Ship)
+        newShipRef = sItemFactory.GetShipRef(newShipID->value());
     if (newShipRef.get() == nullptr) {
         sLog.Error("ShipBound::Handle_ActivateShip()", "%s: Failed to get new ship %u.", pClient->GetName(), newShipID->value());
         throw CustomError ("Something bad happened as you prepared to board the ship.  Ref: ServerError 15173+1");
@@ -1243,14 +1247,19 @@ PyResult ShipBound::AssembleShip(PyCallArgs &call, PyList* itemIDs) {
 
 PyResult ShipBound::GetShipConfiguration(PyCallArgs &call)
 {
+    // docked characters have no ship entity in space
+    ShipSE* pShipSE = call.client->GetShipSE();
     PyDict* dict = new PyDict();
-    dict->SetItemString("allowFleetSMBUsage", new PyBool(call.client->GetShipSE()->GetFleetSMBUsage()));
+    dict->SetItemString("allowFleetSMBUsage", new PyBool(pShipSE != nullptr and pShipSE->GetFleetSMBUsage()));
     return dict;
 }
 
 PyResult ShipBound::ConfigureShip(PyCallArgs &call, PyDict* configuration)
 {
-    call.client->GetShipSE()->SetFleetSMBUsage(configuration->GetItemString("allowFleetSMBUsage")->AsBool());
+    ShipSE* pShipSE = call.client->GetShipSE();
+    PyRep* fleetUsage = configuration->GetItemString("allowFleetSMBUsage");
+    if (pShipSE != nullptr and fleetUsage != nullptr)
+        pShipSE->SetFleetSMBUsage(PyRep::IntegerValue(fleetUsage) != 0);
 
     return nullptr;
 }

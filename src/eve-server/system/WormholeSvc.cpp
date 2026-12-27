@@ -60,6 +60,9 @@ PyResult WormHoleSvc::WormholeJump(PyCallArgs& call, PyInt* itemID) {
         return PyStatic.NewNone();
     }
 
+    if (call.client->GetShipSE() == nullptr)
+        return PyStatic.NewNone();  // docked
+
     DestinyManager* pDestiny = call.client->GetShipSE()->DestinyMgr();
     if (pDestiny == nullptr) {
         codelog(CLIENT__ERROR, "%s: Client has no destiny manager!", call.client->GetName());

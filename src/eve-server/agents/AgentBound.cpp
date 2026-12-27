@@ -583,8 +583,6 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
         outer->Dump(AGENT__RSP_DUMP, "    ");
     }
 
-    PySafeDecRef(agentSays);
-
     return outer;
 }
 
@@ -1133,11 +1131,9 @@ PyTuple* AgentBound::GetMissionObjectives(Client* pClient, MissionOffer& offer)
         case Mission::Type::Storyline:
         case Mission::Type::Tutorial: {
             objectives->SetItem(0, PyStatic.NewNone());
+            PyDecRef(dropoffLocation);  // unused here.  objectives owns it in the other cases
         } break;
     }
-
-    // cleanup
-    PySafeDecRef(dropoffLocation);
 
     return objectives;
 

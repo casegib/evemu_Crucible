@@ -76,7 +76,11 @@ PyResult LPService::TakeOffer(PyCallArgs& call, PyInt* corpID, PyInt* storeID) {
   }
 
   // Lookup Store Offer
-  DBResultRow offer = GetLPOffer(storeID->value());
+  DBQueryResult offerResult;  // offer points into this, so it must outlive offer
+  DBResultRow offer;
+  if (!GetLPOffer(storeID->value(), offerResult, offer)) {
+    return new PyNone;
+  }
   int32 typeID = offer.GetInt(0);
   int32 iskCost = offer.GetInt(1);
   int32 quantity = offer.GetInt(2);
@@ -313,9 +317,8 @@ DBQueryResult LPService::GetLPOffersForCorp(int32 corporationID)
   return dbRes;
 }
 
-DBResultRow LPService::GetLPOffer(int32 storeID)
+bool LPService::GetLPOffer(int32 storeID, DBQueryResult& dbResOffer, DBResultRow& offerRow)
 {
-  DBQueryResult dbResOffer;
   if (!sDatabase.RunQuery(dbResOffer,
       "SELECT "
       " typeID, iskCost, quantity, lpCost"
@@ -324,10 +327,9 @@ DBResultRow LPService::GetLPOffer(int32 storeID)
       storeID ))
   {
       codelog(DATABASE__ERROR, "Error in query: %s", dbResOffer.error.c_str());
+      return false;
   }
-  DBResultRow offerRow;
-  dbResOffer.GetRow(offerRow);
-  return offerRow;
+  return dbResOffer.GetRow(offerRow);
 }
 
 DBQueryResult LPService::GetRequiredItemsForOffer(int32 storeID)

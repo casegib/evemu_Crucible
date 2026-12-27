@@ -851,8 +851,10 @@ PyObject::PyObject( PyString* type, PyRep* args )
 PyObject::PyObject(const char* type, PyRep* args )
 : PyRep(PyRep::PyTypeObject), mType(new PyString(type)), mArguments(args) { }
 PyObject::PyObject(const PyObject& oth)
-: PyRep(PyRep::PyTypeObject), mType(oth.mType), mArguments(oth.arguments())
+: PyRep(PyRep::PyTypeObject), mType(new PyString(*oth.mType)),
+  mArguments(oth.arguments() == nullptr ? nullptr : oth.arguments()->Clone())
 {
+    // The destructor releases both, so a copy needs its own. Deep-clone them like the other containers.
     //sLog.Cyan("PyObject()", "Copy C'tor.");
 }
 

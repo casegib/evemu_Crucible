@@ -882,7 +882,7 @@ PyRep* ModuleManager::ModuleRepair(uint32 modID)
 
     GenericModule* pMod = GetModule(modID);
     if (pMod == nullptr) {
-        _log(MODULE__ERROR, "MM::ModuleRepair() - module %s not found.", modID);
+        _log(MODULE__ERROR, "MM::ModuleRepair() - module %u not found.", modID);
         return PyStatic.NewFalse();
     }
 
@@ -894,7 +894,7 @@ void ModuleManager::StopModuleRepair(uint32 modID)
 {
     GenericModule* pMod = GetModule(modID);
     if (pMod == nullptr) {
-        _log(MODULE__ERROR, "MM::ModuleRepair() - module %s not found.", modID);
+        _log(MODULE__ERROR, "MM::ModuleRepair() - module %u not found.", modID);
         return;
     }
 }

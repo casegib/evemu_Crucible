@@ -1031,6 +1031,8 @@ PyResult InventoryBound::Build(PyCallArgs &call) {
 
     // Retrieve the SE object for the egg itself
     SystemEntity* egg = call.client->SystemMgr()->GetEntityByID(m_itemID);
+    if (egg == nullptr or egg->GetPOSSE() == nullptr)
+        return nullptr; // not a structure in space
 
     // Check if anchored, and if not return nullptr and error
     if (egg->GetPOSSE()->GetState() != EVEPOS::StructureState::Anchored) {

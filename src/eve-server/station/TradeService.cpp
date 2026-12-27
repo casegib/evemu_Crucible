@@ -90,9 +90,7 @@ PyResult TradeBound::OfferMoney(PyCallArgs &call, PyFloat* amount) {
     pClient->SendNotification("OnTrade", "charid", &tuple);
     pOther->SendNotification("OnTrade", "charid", &tuple);
 
-    // cleanup
-    PySafeDecRef(tuple);
-    PySafeDecRef(list);
+    // each notification released one reference to tuple, and tuple owned list
 
     // returns none
     return PyStatic.NewNone();
@@ -590,14 +588,17 @@ PyResult TradeService::InitiateTrade(PyCallArgs &call, PyInt* characterID) {
     Client* target(nullptr);
     if (call.client->GetTradeSession()) {
         target = sEntityList.FindClientByCharID( call.client->GetTradeSession()->m_tradeSession.herID );
-        call.client->SendErrorMsg("You are currently trading with %s.  You can only trade with one player at a time.", target->GetName());
+        call.client->SendErrorMsg("You are currently trading with %s.  You can only trade with one player at a time.", (target == nullptr ? "someone else" : target->GetName()));
         return nullptr;
     }
 
     target = sEntityList.FindClientByCharID( characterID->value() );
+    if (target == nullptr) {
+        call.client->SendErrorMsg("That character is not online.");
+        return nullptr;
+    }
     if (target->GetTradeSession()) {
-        Client* otarget = sEntityList.FindClientByCharID( call.client->GetTradeSession()->m_tradeSession.herID );
-        call.client->SendErrorMsg("%s is currently trading with %s.  Try again later.", target->GetName(), otarget->GetName());
+        call.client->SendErrorMsg("%s is currently trading with someone else.  Try again later.", target->GetName());
         return nullptr;
     }
 
