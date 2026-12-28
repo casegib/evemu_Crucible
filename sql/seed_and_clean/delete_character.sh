@@ -15,6 +15,7 @@ echo "Deleting Character ${char_id}"
 
 echo " \
 DELETE FROM chrCertificates WHERE characterID=${char_id}; \
+DELETE FROM savedFittings WHERE ownerID=${char_id}; \
 DELETE FROM chrCharacters WHERE characterID=${char_id}; \
 DELETE FROM chrEmployment WHERE characterID=${char_id}; \
 DELETE FROM chrSkillHistory WHERE characterID=${char_id}; \

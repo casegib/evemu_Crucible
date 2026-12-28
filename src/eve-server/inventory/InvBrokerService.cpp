@@ -135,6 +135,11 @@ PyResult InvBrokerBound::GetInventoryFromId(PyCallArgs &call, PyInt* inventoryID
     _log(INV__DUMP, "InvBrokerBound::Handle_GetInventoryFromId() size=%lli", call.tuple->size());
     call.Dump(INV__DUMP);
 
+    // The client's LoadFitting() asks for the hangar by its container ID:
+    //   inv = self.invCache.GetInventoryFromId(const.containerHangar)
+    if (inventoryID->value() == Inv::Container::Hangar)
+        return GetInventory(call, inventoryID, std::nullopt);
+
     sItemFactory.SetUsingClient( call.client );
     InventoryItemRef iRef(nullptr);
     // if item requested is office folder, we have to do shit a lil different, as it sends officeFolderID, instead of itemID
@@ -158,11 +163,6 @@ PyResult InvBrokerBound::GetInventoryFromId(PyCallArgs &call, PyInt* inventoryID
 
     /** @todo  test for container types and set flag accordingly
      * this is used to later call List().  flags set here are used by list to determine what contents to return
-     *
-     * NOTE: found this in client.  'LoadFitting' not coded yet, but will need to test for it once implemented
-     * def LoadFitting(self, ownerID, fittingID):
-     *   ...
-        inv = self.invCache.GetInventoryFromId(const.containerHangar)
      */
     EVEItemFlags flag = flagNone;
     switch (iRef->categoryID()) {

@@ -24,14 +24,15 @@
     Updates:    Allan
 */
 
-//work in progress
 // note:  these will be same calls as in corpFittingMgr
 
 
 #include "eve-server.h"
 
 
+#include "Client.h"
 #include "character/CharFittingMgr.h"
+#include "character/FittingDB.h"
 
 CharFittingMgr::CharFittingMgr() :
     Service("charFittingMgr")
@@ -43,55 +44,55 @@ CharFittingMgr::CharFittingMgr() :
     this->Add("UpdateNameAndDescription", &CharFittingMgr::UpdateNameAndDescription);
 }
 
-//11:37:43 L CharFittingMgr::Handle_GetFittings(): size= 1 from 'allan'
-PyResult CharFittingMgr::GetFittings(PyCallArgs &call, PyInt* ownerID) {
-    //self.fittings[ownerID] = self.GetFittingMgr(ownerID).GetFittings(ownerID)
-    // client/script/environment/fittingsvc.py(112) PersistFitting
+static void CheckOwner(Client* client, int32 ownerID)
+{
+    if (ownerID != client->GetCharacterID())
+        throw CustomError("You can only use your own fittings here.");
+}
 
+PyResult CharFittingMgr::GetFittings(PyCallArgs &call, PyInt* ownerID)
+{
     _log(PLAYER__CALL, "CharFittingMgr::Handle_GetFittings()");
     call.Dump(PLAYER__CALL_DUMP);
 
-    return nullptr;
+    CheckOwner(call.client, ownerID->value());
+    return FittingDB::GetFittings(ownerID->value());
 }
 
 PyResult CharFittingMgr::SaveFitting(PyCallArgs &call, PyInt* ownerID, PyObject* fitting)
 {
-    //    fitting.ownerID = ownerID
-    //    fitting.fittingID = self.GetFittingMgr(ownerID).SaveFitting(ownerID, fitting)
     _log(PLAYER__CALL, "CharFittingMgr::Handle_SaveFitting()");
     call.Dump(PLAYER__CALL_DUMP);
 
-    return nullptr;
+    CheckOwner(call.client, ownerID->value());
+    return FittingDB::SaveFitting(ownerID->value(), fitting);
 }
 
 PyResult CharFittingMgr::SaveManyFittings(PyCallArgs &call, PyInt* ownerID, PyDict* fittingsToSave)
 {
-    /*
-        newFittingIDs = self.GetFittingMgr(ownerID).SaveManyFittings(ownerID, fittingsToSave)
-        for row in newFittingIDs:
-            self.fittings[ownerID][row.realFittingID] = fittingsToSave[row.tempFittingID]
-            self.fittings[ownerID][row.realFittingID].fittingID = row.realFittingID
-        */
     _log(PLAYER__CALL, "CharFittingMgr::Handle_SaveManyFittings()");
     call.Dump(PLAYER__CALL_DUMP);
 
-    return nullptr;
+    CheckOwner(call.client, ownerID->value());
+    return FittingDB::SaveManyFittings(ownerID->value(), fittingsToSave);
 }
 
 PyResult CharFittingMgr::DeleteFitting(PyCallArgs &call, PyInt* ownerID, PyInt* fittingID)
 {
-    // self.GetFittingMgr(ownerID).DeleteFitting(ownerID, fittingID)
     _log(PLAYER__CALL, "CharFittingMgr::Handle_DeleteFitting()");
     call.Dump(PLAYER__CALL_DUMP);
 
+    CheckOwner(call.client, ownerID->value());
+    FittingDB::DeleteFitting(ownerID->value(), fittingID->value());
     return nullptr;
 }
 
-PyResult CharFittingMgr::UpdateNameAndDescription(PyCallArgs &call, PyInt* fittingID, PyInt* ownerID, PyWString* name, PyWString* description)
+PyResult CharFittingMgr::UpdateNameAndDescription(PyCallArgs &call, PyInt* fittingID, PyInt* ownerID, PyRep* name, PyRep* description)
 {
-    // self.GetFittingMgr(ownerID).UpdateNameAndDescription(fittingID, ownerID, name, description)
     _log(PLAYER__CALL, "CharFittingMgr::Handle_UpdateNameAndDescription()");
     call.Dump(PLAYER__CALL_DUMP);
 
+    CheckOwner(call.client, ownerID->value());
+    FittingDB::UpdateNameAndDescription(ownerID->value(), fittingID->value(), name, description);
     return nullptr;
 }
