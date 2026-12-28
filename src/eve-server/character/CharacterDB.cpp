@@ -164,6 +164,7 @@ void CharacterDB::DeleteCharacter(uint32 characterID) {
     sDatabase.RunQuery(err, "DELETE FROM avatar_modifiers WHERE charID = %u", characterID);
     sDatabase.RunQuery(err, "DELETE FROM avatar_sculpts WHERE charID = %u", characterID);
     sDatabase.RunQuery(err, "DELETE FROM avatars WHERE charID = %u", characterID);
+    sDatabase.RunQuery(err, "DELETE FROM savedFittings WHERE ownerID = %u", characterID);
 }
 
 bool CharacterDB::ReportRespec(uint32 characterId)

@@ -41,6 +41,7 @@ TRUNCATE TABLE `chrOwnerNote`;
 TRUNCATE TABLE `chrPausedSkillQueue`;
 TRUNCATE TABLE `chrPortraitData`;
 TRUNCATE TABLE `chrShipFittings`;
+TRUNCATE TABLE `savedFittings`;
 TRUNCATE TABLE `chrSkillHistory`;
 ALTER TABLE `chrSkillHistory` auto_increment = 1;
 TRUNCATE TABLE `chrSkillQueue`;
