@@ -755,13 +755,7 @@ protected:
     class _comp : public std::function<PyRep*(PyRep*, bool)>
     {
     public:
-        bool operator()( const PyRep* _Arg1, const PyRep* _Arg2 ) const
-        {
-            assert( _Arg1 );
-            assert( _Arg2 );
-
-            return ( _Arg1->hash() == _Arg2->hash() );
-        }
+        bool operator()( const PyRep* _Arg1, const PyRep* _Arg2 ) const;
     };
 
 public:

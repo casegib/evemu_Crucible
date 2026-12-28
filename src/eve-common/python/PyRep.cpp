@@ -710,6 +710,21 @@ PyList& PyList::operator=( const PyList& oth )
 /************************************************************************/
 /* PyRep Dict Class                                                     */
 /************************************************************************/
+bool PyDict::_comp::operator()( const PyRep* _Arg1, const PyRep* _Arg2 ) const
+{
+    assert( _Arg1 );
+    assert( _Arg2 );
+
+    if (_Arg1->hash() != _Arg2->hash())
+        return false;
+
+    // Different integers can share a hash, as -1 and -2 always do.
+    if ((_Arg1->IsInt() or _Arg1->IsLong()) and (_Arg2->IsInt() or _Arg2->IsLong()))
+        return IntegerValue(const_cast<PyRep*>(_Arg1)) == IntegerValue(const_cast<PyRep*>(_Arg2));
+
+    return true;
+}
+
 PyDict::PyDict() : PyRep( PyRep::PyTypeDict ), items() { }
 PyDict::PyDict( const PyDict& oth ) : PyRep( PyRep::PyTypeDict ), items()
 {
