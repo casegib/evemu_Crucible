@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Character editor</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<nav id="pilots" aria-label="Characters">
+  <h1>Characters</h1>
+  <ul id="pilot-list"></ul>
+  <button type="button" class="quiet" id="refresh">Refresh list</button>
+</nav>
+
+<main id="sheet" hidden>
+  <header id="pilot">
+    <img id="portrait" alt="" width="72" height="72" hidden>
+    <div>
+      <h2 id="pilot-name"></h2>
+      <p id="pilot-facts"></p>
+    </div>
+    <button type="button" class="quiet" id="undo" hidden></button>
+  </header>
+  <p id="notice" role="status" hidden></p>
+
+  <div id="columns">
+    <section id="skills" aria-labelledby="skills-heading">
+      <div class="bar">
+        <h3 id="skills-heading">Skills</h3>
+        <input type="search" id="search" placeholder="Search skills" aria-label="Search skills">
+        <label class="check"><input type="checkbox" id="owned-only"> Only skills they have</label>
+      </div>
+      <div id="skill-area">
+        <ul id="groups" aria-label="Skill groups"></ul>
+        <div id="skill-pane">
+          <div id="bulk"></div>
+          <ul id="skill-list"></ul>
+        </div>
+      </div>
+    </section>
+
+    <form id="record" autocomplete="off">
+      <h3>Record</h3>
+      <label>ISK <input name="isk" inputmode="decimal"></label>
+      <label>AURUM <input name="aurum" inputmode="decimal"></label>
+      <label>Security status <input name="security" inputmode="decimal"><small>From -10 to 10</small></label>
+      <label>Corporation <input name="corporation" list="corporations"><small id="corp-note"></small></label>
+      <datalist id="corporations"></datalist>
+      <label>Bounty on them <input name="bounty" inputmode="decimal"></label>
+      <label>Title <input name="title" maxlength="100"></label>
+      <h3>Attributes</h3>
+      <div id="attributes">
+        <label>Intelligence <input name="intelligence" inputmode="numeric"></label>
+        <label>Perception <input name="perception" inputmode="numeric"></label>
+        <label>Charisma <input name="charisma" inputmode="numeric"></label>
+        <label>Willpower <input name="willpower" inputmode="numeric"></label>
+        <label>Memory <input name="memory" inputmode="numeric"></label>
+      </div>
+      <small>A new character has about 20 in each. Higher attributes train skills faster.</small>
+    </form>
+  </div>
+</main>
+<p id="empty">Choose a character to edit.</p>
+
+<footer id="pending" hidden>
+  <div>
+    <strong id="pending-count"></strong>
+    <ul id="pending-list"></ul>
+  </div>
+  <button type="button" class="quiet" id="discard">Discard</button>
+  <button type="button" id="save">Save changes</button>
+</footer>
+<script src="/static/editor.js"></script>
+</body>
+</html>
