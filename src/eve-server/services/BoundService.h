@@ -132,18 +132,24 @@ public:
             // dispatch call
             CallMachoBindObject_call boundcall;
 
-            if (boundcall.Decode(&call.value()) == false) {
+            // The nested call is borrowed from args.tuple, and boundcall borrows its
+            // arguments from it in turn. Decode without consuming it, otherwise the
+            // arguments are freed here and freed again when args is destroyed.
+            if (boundcall.Decode(call.value()) == false) {
                 codelog(SERVICE__ERROR, "%s Service: Failed to decode boundcall arguments", this->GetName().c_str());
                 return nullptr;
             }
 
             _log(SERVICE__MESSAGE, "%s Service: MachoBindObject also contains call to %s", this->GetName().c_str(), boundcall.method_name.c_str());
 
+            // PyCallArgs owns the tuple it is given (named arguments are referenced separately)
+            PyIncRef(boundcall.arguments);
             PyCallArgs subArgs(args.client, boundcall.arguments, boundcall.dict_arguments);
 
             PyResult result = bound->Dispatch(boundcall.method_name, subArgs);
 
-            // set the tuple data
+            // set the tuple data. SetItem takes ownership and result releases its own reference
+            PySafeIncRef(result.ssResult);
             rsp->SetItem(1, result.ssResult);
             // TODO: merge the dicts to return the full response data?
             // Py types are lacking lots of helper methods that could be useful

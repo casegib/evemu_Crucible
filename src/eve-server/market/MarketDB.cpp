@@ -360,7 +360,7 @@ uint32 MarketDB::StoreOrder(Market::SaveData &data) {
 PyRep *MarketDB::GetTransactions(uint32 characterID, Market::TxData& data) {
     std::string typeID = "";
     if (data.typeID) {
-        typeID = "typeID=";
+        typeID = "AND typeID=";
         typeID += std::to_string(data.typeID);
     }
 

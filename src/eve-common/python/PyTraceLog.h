@@ -95,8 +95,11 @@ public:
         if (toFile == true)
         {
             mFout = fopen(path, "w+");
-            if (mFout == NULL)
-                printf("[error]PyTraceLog: sorry initializing the output file failed\n");
+            if (mFout == NULL) {
+                // keep running without the file; every write below checks mLogToFile
+                mLogToFile = false;
+                printf("[error]PyTraceLog: unable to open '%s'. Client stack traces will not be saved.\n", path);
+            }
         }
 
 #ifdef HAVE_WINDOWS_H

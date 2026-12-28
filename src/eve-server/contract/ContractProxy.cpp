@@ -73,6 +73,13 @@ ContractProxy::ContractProxy () :
 }
 
 PyResult ContractProxy::SearchContracts(PyCallArgs &call) {
+    // the filters below are read without checking, so treat any that were not sent as None
+    for (const char* filter : {"contractType", "itemTypes", "itemGroupID", "itemCategoryID", "minPrice", "maxPrice", "minReward", "maxReward",
+            "availability", "locationID", "endLocationID", "issuerID"}) {
+        if (call.byname.find(filter) == call.byname.end())
+            call.byname[filter] = PyStatic.NewNone();
+    }
+
     // We will not proceed, if contractType is not specified
     if (!call.byname.find("contractType")->second->IsNone()) {
         int contractType = call.byname.find("contractType")->second->AsInt()->value();

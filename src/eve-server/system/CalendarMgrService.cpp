@@ -83,7 +83,8 @@ PyResult CalendarMgrService::CreatePersonalEvent(PyCallArgs& call, PyLong* dateT
 
     // TODO: update this to not use xmlpktgen, too many changes just for the services update
     Call_CreateEventWithInvites args;
-    if (!args.Decode(&call.tuple)) {
+    // args borrows its list fields from call.tuple, so call.tuple must not be consumed here
+    if (!args.Decode(call.tuple)) {
         codelog(SERVICE__ERROR, "%s: Failed to decode arguments.", GetName());
         return PyStatic.NewNone();
     }

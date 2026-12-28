@@ -38,6 +38,8 @@ StationService::StationService() :
 
 PyResult StationService::GetSolarSystem(PyCallArgs &call, PyInt* solarSystemID) {
     // this needs to return some cache status?
+    // solarSystemID is borrowed from the call arguments, and PyObject takes ownership
+    PyIncRef(solarSystemID);
     return new PyObject("util.CachedObject", solarSystemID);
 }
 

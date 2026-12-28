@@ -27,6 +27,8 @@ SET( marshal_SOURCE
      "marshal/EVEMarshalTest.cpp" )
 SET( utils_SOURCE
      "utils/EvilNumberTest.cpp"
+     "utils/ListToINStringTest.cpp"
+     "utils/PyLongHashTest.cpp"
      "utils/WeaponFormulaTest.cpp"
      "utils/SkillTrainingTest.cpp"
      "utils/MovementFormulaTest.cpp"
@@ -88,6 +90,10 @@ ADD_TEST( NAME "EVEMarshalTest"
           COMMAND "${TARGET_NAME}" "marshal/EVEMarshalTest" )
 ADD_TEST( NAME "EvilNumberTest"
           COMMAND "${TARGET_NAME}" "utils/EvilNumberTest" )
+ADD_TEST( NAME "ListToINStringTest"
+          COMMAND "${TARGET_NAME}" "utils/ListToINStringTest" )
+ADD_TEST( NAME "PyLongHashTest"
+          COMMAND "${TARGET_NAME}" "utils/PyLongHashTest" )
 ADD_TEST( NAME "SkillTrainingTest"
           COMMAND "${TARGET_NAME}" "utils/SkillTrainingTest" )
 ADD_TEST( NAME "WeaponFormulaTest"

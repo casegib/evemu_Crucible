@@ -266,6 +266,15 @@ bool Client::ProcessNet()
         catch (PyException& e) {
             _SendException(p->dest, p->source.callID, p->type, WRAPPEDEXCEPTION, &e.ssException);
         }
+        catch (std::exception& e) {
+            // e.g. a malformed argument tuple.  one bad call must not take the whole server down
+            sLog.Error("Client::ProcessNet", "%s: Unhandled error '%s' in packet of type %i.",
+                       (m_char.get() != nullptr) ? m_char->name() : "(unselected)", e.what(), static_cast<int>(p->type));
+            if (p->type == CALL_REQ) {
+                PyResult none(static_cast<PyRep*>(nullptr));
+                _SendCallReturn(p->dest, p->source.callID, none);
+            }
+        }
         const double elapsedMs = GetTimeMSeconds() - dispatchStart;
         if (elapsedMs > 1000.0) {
             sLog.Warning("Client::ProcessNet",
