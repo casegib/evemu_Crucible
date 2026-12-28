@@ -13,10 +13,12 @@ os.environ["EDITOR_PASSWORD"] = "correct"
 os.environ["EDITOR_DATA"] = tempfile.mkdtemp()
 
 import app as editor
+import inventory
 import store
 
 CHARACTER = int(os.environ.get("EDITOR_TEST_CHARACTER", "0"))
 GUNNERY, SMALL_HYBRID = 3300, 3301
+JITA = 60003760
 BASIC = {"Authorization": "Basic " + b64encode(b"casey:correct").decode()}
 HEADERS = {**BASIC, "X-Character-Editor": "1"}
 
@@ -129,6 +131,76 @@ class Editing(unittest.TestCase):
         self.assertEqual(len(self.sql("SELECT 1 FROM entity WHERE locationID=%s AND typeID=%s", CHARACTER, GUNNERY)), 1)
         self.undo(); self.undo()
         self.assertEqual(self.load()["revision"], self.original["revision"])
+
+    # --- inventory ---
+
+    def places(self):
+        return self.client.get(self.url + "/inventory", headers=BASIC).get_json()
+
+    def everything(self):
+        return self.sql("SELECT itemID, typeID, locationID, flag, quantity, singleton FROM entity WHERE ownerID=%s ORDER BY itemID", CHARACTER)
+
+    def test_items_are_added_and_undo_takes_them_back(self):
+        before, listing = self.everything(), self.places()
+        wanted = [{"type": 587, "quantity": 3, "place": JITA}, {"type": 691, "quantity": 1, "place": JITA}, {"type": 12235, "quantity": 1, "place": JITA}]
+        if listing["ship"]:
+            wanted.append({"type": 215, "quantity": 500, "place": "ship"})
+        response = self.save({"items": wanted, "isk": 5})
+        self.assertEqual(response.status_code, 200, response.get_json())
+        added = self.everything()[len(before):]
+        self.assertEqual([(r["typeID"], r["quantity"], r["singleton"]) for r in added], [(w["type"], w["quantity"], 0) for w in wanted])
+        self.assertEqual({(r["locationID"], r["flag"]) for r in added[:3]}, {(JITA, 4)})
+        if listing["ship"]:
+            self.assertEqual((added[3]["locationID"], added[3]["flag"]), (listing["ship"]["id"], 5))
+        self.assertEqual(self.sql("SELECT copy+0 AS copy, mLevel, pLevel, runs FROM invBlueprints WHERE itemID=%s", added[1]["itemID"]),
+                         [{"copy": 0, "mLevel": 0, "pLevel": 0, "runs": -1}])
+        # The shield of a new control tower starts full, as it does when the server makes one.
+        self.assertEqual(self.sql("SELECT valueInt FROM entity_attributes WHERE itemID=%s AND attributeID=264", added[2]["itemID"]), [{"valueInt": 40000000}])
+        jita = next(p for p in self.places()["places"] if p["id"] == JITA)
+        self.assertIn(("Rifter", 3), [(i["name"], i["quantity"]) for i in jita["items"]])
+        self.undo()
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(self.places(), listing)
+        self.assertFalse(self.sql("SELECT 1 FROM entity_attributes WHERE itemID=%s", added[2]["itemID"]))
+        self.assertFalse(self.sql("SELECT 1 FROM invBlueprints WHERE itemID=%s", added[1]["itemID"]))
+        self.assertEqual(self.load()["revision"], self.original["revision"])
+
+    def test_undo_waits_for_the_server_once_they_have_logged_in(self):
+        before = self.everything()
+        self.save({"items": [{"type": 34, "quantity": 10, "place": JITA}]})
+        self.sql("UPDATE chrCharacters SET logonDateTime=logonDateTime+1 WHERE characterID=%s", CHARACTER)
+        self.addCleanup(self.sql, "UPDATE chrCharacters SET logonDateTime=logonDateTime-1 WHERE characterID=%s", CHARACTER)
+        response = self.client.post(self.url + "/undo", headers=HEADERS, json={"revision": self.load()["revision"]})
+        self.assertIn("Stop the game server", response.get_json()["error"])
+        with mock.patch.object(inventory, "game_server_running", return_value=False):
+            self.undo()
+        self.assertEqual(self.everything(), before)
+
+    def test_undo_leaves_items_that_have_been_used(self):
+        before = len(self.everything())
+        self.save({"items": [{"type": 34, "quantity": 10, "place": JITA}, {"type": 35, "quantity": 10, "place": JITA}]})
+        used = self.everything()[before]["itemID"]
+        self.sql("UPDATE entity SET quantity=4 WHERE itemID=%s", used)
+        self.addCleanup(self.sql, "DELETE FROM entity WHERE itemID=%s", used)
+        state = self.client.post(self.url + "/undo", headers=HEADERS, json={"revision": self.load()["revision"]}).get_json()
+        self.assertIn("used or sold since: Tritanium.", state["warning"])
+        self.assertEqual([r["itemID"] for r in self.everything()[before:]], [used])
+
+    def test_refuses_bad_items_without_writing(self):
+        before = self.everything()
+        good = {"type": 34, "quantity": 1, "place": JITA}
+        for items in ([], None, "x", [None], [{**good, "quantity": 0}], [{**good, "quantity": 2**31}], [{**good, "quantity": 1.5}], [{**good, "quantity": True}],
+                      [{**good, "type": 670}], [{**good, "type": 1}], [{**good, "type": "34"}], [{**good, "place": 5}], [{**good, "place": "hold"}],
+                      [good, {**good, "type": 999999}], [good] * 501):
+            with self.subTest(items):
+                self.assertEqual(self.save({"items": items}).status_code, 409)
+        self.assertEqual(self.save({"items": [good], "isk": -1}).status_code, 409)
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(self.load()["revision"], self.original["revision"])
+
+    def test_a_capsule_has_no_cargo_hold(self):
+        with mock.patch.object(inventory, "current_ship", return_value=None):
+            self.assertIn("not flying a ship", self.save({"items": [{"type": 34, "quantity": 1, "place": "ship"}]}).get_json()["error"])
 
     def test_password_and_header_are_needed(self):
         self.assertEqual(self.client.get("/").status_code, 401)

@@ -26,9 +26,13 @@
   <p id="notice" role="status" hidden></p>
 
   <div id="columns">
-    <section id="skills" aria-labelledby="skills-heading">
+    <div id="work">
+    <div id="tabs" role="tablist" aria-label="What to edit">
+      <button type="button" role="tab" id="tab-skills" aria-controls="skills" aria-selected="true">Skills</button>
+      <button type="button" role="tab" id="tab-inventory" aria-controls="inventory" aria-selected="false" tabindex="-1">Inventory</button>
+    </div>
+    <section id="skills" role="tabpanel" aria-labelledby="tab-skills">
       <div class="bar">
-        <h3 id="skills-heading">Skills</h3>
         <input type="search" id="search" placeholder="Search skills" aria-label="Search skills">
         <label class="check"><input type="checkbox" id="owned-only"> Only skills they have</label>
       </div>
@@ -40,6 +44,19 @@
         </div>
       </div>
     </section>
+    <section id="inventory" role="tabpanel" aria-labelledby="tab-inventory" hidden>
+      <div class="bar">
+        <input type="search" id="item-search" placeholder="Find an item to add" aria-label="Find an item to add">
+        <label>Quantity <input id="item-quantity" inputmode="numeric" value="1" autocomplete="off"></label>
+        <label id="place-label">Put in <select id="item-place"></select></label>
+      </div>
+      <input type="search" id="other-station" list="stations" placeholder="Type a station name, such as Jita IV - Moon 4" aria-label="Station" hidden>
+      <datalist id="stations"></datalist>
+      <p id="item-note" role="status"></p>
+      <div id="item-pane"></div>
+      <small id="item-help">Items arrive as new stacks, and ships arrive packaged. To change what they already have, use the game.</small>
+    </section>
+    </div>
 
     <form id="record" autocomplete="off">
       <h3>Record</h3>
@@ -72,6 +89,7 @@
   <button type="button" class="quiet" id="discard">Discard</button>
   <button type="button" id="save">Save changes</button>
 </footer>
+<script src="/static/inventory.js"></script>
 <script src="/static/editor.js"></script>
 </body>
 </html>
