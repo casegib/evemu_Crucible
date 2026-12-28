@@ -84,6 +84,8 @@ public:
     void Process();
 
     bool MakeDungeon(CosmicSignature& sig, uint32 dungeonID = 0);
+    // delete the scenery and beacon of a site
+    void RemoveDungeon(uint32 anomalyID);
 
 protected:
     ManagerDB m_db;

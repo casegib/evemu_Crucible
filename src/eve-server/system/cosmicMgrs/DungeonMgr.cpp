@@ -8,6 +8,7 @@
  
 #include "eve-server.h"
 
+#include "EVE_AnomalySiteHelpers.h"
 #include "EVEServerConfig.h"
 
 #include "StaticDataMgr.h"
@@ -28,6 +29,41 @@ static bool IsMissionNPCGroup(const Inv::GrpData& group)
         || group.catID == EVEDB::invCategories::Drone
         || (group.catID == EVEDB::invCategories::Entity
             && group.name.compare(0, 9, "Asteroid ") == 0);
+}
+
+// Anomaly templates may also use the "Deadspace ..." versions of those ships.
+static bool IsAnomalyNPCGroup(const Inv::GrpData& group)
+{
+    return IsMissionNPCGroup(group)
+        || (group.catID == EVEDB::invCategories::Entity
+            && group.name.compare(0, 10, "Deadspace ") == 0);
+}
+
+// Whether a dungeon template brings its own pirates.
+static bool HasNPCs(const Dungeon::Dungeon& dungeon)
+{
+    for (const auto& room : dungeon.rooms)
+        for (const Dungeon::RoomObject& object : room.second.objects) {
+            Inv::TypeData type = {};
+            Inv::GrpData group = {};
+            sDataMgr.GetType(object.typeID, type);
+            sDataMgr.GetGroup(type.groupID, group);
+            if (type.id != 0 && group.id != 0 && IsAnomalyNPCGroup(group))
+                return true;
+        }
+    return false;
+}
+
+static const char* GetSiteFactionName(uint32 factionID)
+{
+    switch (factionID) {
+        case factionAngel:          return "Angel";
+        case factionBloodRaider:    return "Blood";
+        case factionGuristas:       return "Guristas";
+        case factionSanshas:        return "Sansha";
+        case factionSerpentis:      return "Serpentis";
+        default:                    return "Drone";
+    }
 }
 
 /*
@@ -477,6 +513,25 @@ bool DungeonMgr::MakeDungeon(CosmicSignature& sig, uint32 dungeonID)
              sig.dungeonType, m_system->GetID());
         return false;
     }
+
+    // Combat sites whose template has no pirates of its own get the waves of a random site that suits
+    // the system. A dungeon that was asked for by ID (the dungeon editor) is left as it was drawn.
+    uint8 waveClass = Spawn::Class::None;
+    if (sig.dungeonType == Dungeon::Type::Anomaly && dungeonID == 0) {
+        sig.ownerID = SpawnMgr::GetAnomalyFaction(sig.ownerID);
+        if (HasNPCs(dData)) {
+            if (SpawnMgr::GetAnomalyFaction(dData.factionID) == dData.factionID)
+                sig.ownerID = dData.factionID;
+            sig.sigName = dData.name;
+        } else {
+            const EvEAnomalySites::TierRange tiers =
+                EvEAnomalySites::TiersForSecurity(m_system->GetSystemSecurityRating());
+            waveClass = EvEAnomalySites::SpawnClassForTier(MakeRandomInt(tiers.min, tiers.max),
+                                                           sig.ownerID == factionRogueDrones);
+            sig.sigName = EvEAnomalySites::SiteName(GetSiteFactionName(sig.ownerID), waveClass);
+        }
+    }
+
     if ((sig.sigGroupID == EVEDB::invGroups::Cosmic_Signature) || (sig.sigGroupID == EVEDB::invGroups::Cosmic_Anomaly)) {
         // Create a new anomaly inventory item to track entire dungeon under
         ItemData iData(sig.sigTypeID, sig.ownerID, sig.systemID, flagNone, sig.sigName.c_str(), sig.position/*, info*/);
@@ -502,7 +557,10 @@ bool DungeonMgr::MakeDungeon(CosmicSignature& sig, uint32 dungeonID)
         // Create the new live dungeon
         Dungeon::LiveDungeon newDungeon;
         newDungeon.anomalyID = iRef->itemID();
-        newDungeon.systemID = iRef->itemID();
+        newDungeon.systemID = m_system->GetID();
+        const bool combatSite = waveClass != Spawn::Class::None || HasNPCs(dData);
+        if (combatSite)
+            m_spawnMgr->AddAnomalySite(newDungeon.anomalyID, sig.position, SpawnMgr::GetAnomalyFaction(sig.ownerID));
 
         // Iterate through rooms and handle item spawning for each room
         uint16 roomCounter = 0;
@@ -529,13 +587,13 @@ bool DungeonMgr::MakeDungeon(CosmicSignature& sig, uint32 dungeonID)
                 pos.z = newRoom.position.z + object.z;
 
                 // If invGroup is an NPC, we must spawn it as such
-                Inv::TypeData objType;
-                Inv::GrpData objGroup;
+                Inv::TypeData objType = {};
+                Inv::GrpData objGroup = {};
                 sDataMgr.GetType(object.typeID, objType);
                 sDataMgr.GetGroup(objType.groupID, objGroup);
-                if (objGroup.catID == EVEDB::invCategories::Ship || objGroup.catID == EVEDB::invCategories::Drone) {
-                    m_spawnMgr->DoSpawnForAnomaly(sBubbleMgr.FindBubble(m_system->GetID(), pos), pos, GetRandLevel(), object.typeID);
-                } 
+                if (IsAnomalyNPCGroup(objGroup)) {
+                    m_spawnMgr->DoSpawnForAnomaly(newDungeon.anomalyID, pos, object.typeID);
+                }
                 
                 // Otherwise, spawn as a normal celestial object
                 else {
@@ -573,11 +631,34 @@ bool DungeonMgr::MakeDungeon(CosmicSignature& sig, uint32 dungeonID)
                 return false;
             }
         }
+        if (waveClass != Spawn::Class::None)
+            m_spawnMgr->StartAnomalyWaves(newDungeon.anomalyID, waveClass);
+
         // Finally add the new dungeon to the system-wide list for tracking
         m_dungeonList.insert({newDungeon.anomalyID, newDungeon});
         return true; // Previously always returned false after successful spawn.
     }
     return false;
+}
+
+void DungeonMgr::RemoveDungeon(uint32 anomalyID)
+{
+    auto itr = m_dungeonList.find(anomalyID);
+    if (itr == m_dungeonList.end())
+        return;
+
+    std::vector<uint32> itemIDs(1, anomalyID);
+    for (const auto& room : itr->second.rooms)
+        itemIDs.insert(itemIDs.end(), room.second.items.begin(), room.second.items.end());
+    m_dungeonList.erase(itr);
+
+    for (uint32 itemID : itemIDs) {
+        SystemEntity* pSE = m_system->GetSE(itemID);
+        if (pSE == nullptr)
+            continue;
+        pSE->Delete();
+        SafeDelete(pSE);
+    }
 }
 
 int8 DungeonMgr::GetFaction(uint32 factionID)

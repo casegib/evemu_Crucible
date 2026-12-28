@@ -48,6 +48,7 @@ SET( utils_SOURCE
      "utils/ImageCompatibilityTest.cpp"
      "utils/AsteroidSpawnTest.cpp"
      "utils/BeltRatSpawnTest.cpp"
+     "utils/AnomalySiteTest.cpp"
      "utils/MarketOrderReaderTest.cpp" )
 SET( test_SUPPORT_SOURCE
      "ProfilerTestStub.cpp" )
@@ -132,6 +133,8 @@ ADD_TEST( NAME "AsteroidSpawnTest"
           COMMAND "${TARGET_NAME}" "utils/AsteroidSpawnTest" )
 ADD_TEST( NAME "BeltRatSpawnTest"
           COMMAND "${TARGET_NAME}" "utils/BeltRatSpawnTest" )
+ADD_TEST( NAME "AnomalySiteTest"
+          COMMAND "${TARGET_NAME}" "utils/AnomalySiteTest" )
 
 ADD_TEST( NAME "MarketOrderReaderTest"
           COMMAND "${TARGET_NAME}" "utils/MarketOrderReaderTest" )
