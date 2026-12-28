@@ -128,3 +128,6 @@ log.ini
 
 # Local A01 Docker project identity, private snapshots and server logs.
 .a01/
+
+# Local docker compose settings, including passwords
+/.env

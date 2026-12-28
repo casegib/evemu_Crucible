@@ -46,8 +46,28 @@ services:
       - MARIADB_PASSWORD=${MARIADB_PASSWORD:-evemu}
       - MARIADB_DATABASE=${MARIADB_DATABASE:-evemu}
 
+  # Web page for editing characters. Not started by a plain "docker compose up".
+  # See tools/character-editor/README.md.
+  character-editor:
+    build: tools/character-editor
+    profiles: ["tools"]
+    ports:
+      - "${EDITOR_PORT:-8081}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - EDITOR_PASSWORD=${EDITOR_PASSWORD:-}
+      - MARIADB_HOST=db
+      - MARIADB_USER=${MARIADB_USER:-evemu}
+      - MARIADB_PASSWORD=${MARIADB_PASSWORD:-evemu}
+      - MARIADB_DATABASE=${MARIADB_DATABASE:-evemu}
+    volumes:
+      - editor_data:/data
+
 volumes:
   db:
   server_cache:
   image_cache:
+  editor_data:
 
