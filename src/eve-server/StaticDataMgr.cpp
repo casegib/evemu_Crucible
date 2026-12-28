@@ -658,6 +658,27 @@ void StaticDataMgr::Populate()
         m_LootGroupMap.emplace(row.GetInt(0), lootGroup);
     }
 
+    // Except for drones, the loot table has only the belt versions of the pirates. The versions in
+    // combat sites drop the same, so "Deadspace Guristas Frigate" uses "Asteroid Guristas Frigate".
+    for (const auto& deadspace : m_grpData) {
+        if (deadspace.second.catID != EVEDB::invCategories::Entity
+            || deadspace.second.name.compare(0, 10, "Deadspace ") != 0
+            || m_LootGroupMap.count(deadspace.first) != 0)
+            continue;
+        const std::string beltName = "Asteroid " + deadspace.second.name.substr(10);
+        for (const auto& belt : m_grpData) {
+            if (belt.second.catID != EVEDB::invCategories::Entity || belt.second.name != beltName)
+                continue;
+            std::vector<LootGroup> loot;
+            const auto range = m_LootGroupMap.equal_range(belt.first);
+            for (auto itr = range.first; itr != range.second; ++itr)
+                loot.push_back(itr->second);
+            for (const LootGroup& lootGroup : loot)
+                m_LootGroupMap.emplace(deadspace.first, lootGroup);
+            break;
+        }
+    }
+
     startTime = GetTimeMSeconds();
     SystemDB::GetLootGroupTypes(*res);
     while (res->GetRow(row)) {

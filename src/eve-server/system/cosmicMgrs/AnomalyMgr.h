@@ -42,6 +42,8 @@ class AnomalyMgr
     //  assign sigID and add to anom list to allow showing on scanner
     void AddSignal(SystemEntity* pSE, uint32 id = 0);
     void RemoveSignal(uint32 itemID);
+    // a combat site has no pirates left: take it off the scanner and make a new one later
+    void SiteCleared(uint32 itemID);
     // list for ship scanner
     void GetAnomalyList(std::vector< CosmicSignature >& sig);
     // list for probe

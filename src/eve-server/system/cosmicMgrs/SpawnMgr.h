@@ -42,7 +42,14 @@ public:
     std::string GetSpawnGroupName(int8 sGroup);
 
     bool DoSpawnForBubble(SystemBubble* pBubble);
-    void DoSpawnForAnomaly(SystemBubble* pBubble, GPoint pos, uint8 level, uint16 typeID);
+    // Track a new combat anomaly, so that its scenery and pirates are managed until it is cleared.
+    void AddAnomalySite(uint32 anomalyID, const GPoint& pos, uint32 factionID);
+    // Fill a tracked site with the waves of an npcSpawnClass row set (Spawn::Class::Hideaway and up).
+    void StartAnomalyWaves(uint32 anomalyID, uint8 spawnClass);
+    // Place one NPC of a dungeon template in a tracked site.
+    bool DoSpawnForAnomaly(uint32 anomalyID, const GPoint& pos, uint16 typeID);
+    // Pirate faction with spawn data for the given faction, or rogue drones if there is none.
+    static uint32 GetAnomalyFaction(uint32 factionID);
     bool DoSpawnForMission(SystemBubble* pBubble, uint32 regionID, uint8 missionLevel,
                             uint32 characterID, uint32 agentID, uint32 offerID, uint16 missionID, uint32 beaconID,
                             uint32 factionID, uint32 dungeonID = 0);
@@ -75,6 +82,24 @@ protected:
 
     uint16 GetRandTypeID(uint8 sClass);
 
+    // A combat anomaly with pirates. Waves are counted from npcSpawnClass, in the order of its rows.
+    struct AnomalySite {
+        GPoint position;
+        uint32 factionID = 0;
+        uint8 spawnClass = 0;       // Spawn::Class::None when the pirates came from the dungeon template
+        uint8 nextWave = 0;         // index of the wave to spawn after the current one
+        uint32 nextWaveTime = 0;    // server time at which it is due, 0 while pirates are alive
+        bool cleared = false;
+        std::vector<uint32> npcs;   // itemIDs of the current wave
+    };
+
+    void ProcessAnomalySites();
+    // Spawns the next wave that has ships in it. Returns false if there are none left.
+    bool SpawnNextAnomalyWave(uint32 anomalyID, AnomalySite& site);
+    bool SpawnAnomalyNPC(uint32 anomalyID, AnomalySite& site, uint16 typeID, const GPoint& pos);
+    // Random ordinary pirate of the given hull (npcSpawnClass column order, 1 = f to 7 = bs), 0 if there is none.
+    static uint16 GetAnomalyShipType(uint32 factionID, uint8 shipClass);
+
     typedef std::vector<NPC*> RatSpawningVec;
     typedef std::vector<SystemBubble*> RatBubbleVec;
     typedef std::vector<SpawnGroup> RatSpawnGroupVec;
@@ -103,6 +128,8 @@ private:
 
     RatBubbleVec m_bubbles;
     SpawnEntryDef m_spawns;
+    Timer m_anomalyTimer;
+    std::map<uint32, AnomalySite> m_anomalySites;   // key is the itemID of the anomaly's beacon
     RatSpawningVec m_ratSpawns;
     RatSpawnGroupVec m_toSpawn;
     RatSpawnClassVec m_ratSpawnClass;               // not used

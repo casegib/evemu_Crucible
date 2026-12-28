@@ -740,6 +740,8 @@ PyResult Command_killallnpcs(Client* pClient, CommandDB* db, EVEServiceManager &
         if (cur.second->IsNPCSE()) {
             Damage damage(pClient->GetShipSE(),true);
             cur.second->GetNPCSE()->Killed(damage);
+            // NPC::Killed() makes the wreck but does not remove the ship (see ApplyDamage)
+            cur.second->SystemEntity::Killed(damage);
         }
     }
 

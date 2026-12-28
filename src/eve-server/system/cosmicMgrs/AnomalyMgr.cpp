@@ -568,6 +568,9 @@ void AnomalyMgr::AddSignal(SystemEntity* pSE, uint32 id/*0*/)
     InventoryItemRef iRef = pSE->GetSelf();
     if (iRef.get() == nullptr)
         return; // we'll get over it.
+    // Wrecks would be listed as anomalies, and a cleared site leaves many of them.
+    if (iRef->groupID() == EVEDB::invGroups::Wreck)
+        return;
     CosmicSignature sig = CosmicSignature();
         sig.dungeonType = Dungeon::Type::Anomaly;
         sig.ownerID = iRef->ownerID();
@@ -671,6 +674,14 @@ void AnomalyMgr::RemoveSignal(uint32 itemID)
             m_anomByItemID.erase(itr);
         }
     }
+}
+
+void AnomalyMgr::SiteCleared(uint32 itemID)
+{
+    RemoveSignal(itemID);
+    if (m_Anoms > 0)
+        --m_Anoms;
+    m_typeList.push_back(Dungeon::Type::Anomaly);   // Process() creates these on its next pass
 }
 
 const char* AnomalyMgr::GetScanGroupName(uint8 groupID/*0*/) {

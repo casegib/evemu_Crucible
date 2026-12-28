@@ -9,8 +9,10 @@
   */
 
 #include "EVEServerConfig.h"
+#include "EVE_AnomalySiteHelpers.h"
 #include "EVE_BeltRatSpawnHelpers.h"
 #include <algorithm>
+#include <array>
 #include <cctype>
 
 #include "StaticDataMgr.h"
@@ -21,6 +23,7 @@
 #include "system/Celestial.h"
 #include "system/SystemManager.h"
 #include "system/SystemBubble.h"
+#include "system/cosmicMgrs/AnomalyMgr.h"
 #include "system/cosmicMgrs/SpawnMgr.h"
 #include "system/cosmicMgrs/DungeonMgr.h"
 #include "agents/Agent.h"
@@ -158,6 +161,7 @@ SpawnMgr::SpawnMgr(SystemManager* mgr, EVEServiceManager& svc)
   m_deadspaceTimer(0),
   m_groupTimerSetTime(0),
   m_spawnID(1),
+  m_anomalyTimer(0),
   m_initalized(false)
 {
     m_spawns.clear();
@@ -193,6 +197,10 @@ void SpawnMgr::Process() {
         return;
 
     double profileStartTime(GetTimeUSeconds());
+
+    if (m_anomalyTimer.Check())
+        ProcessAnomalySites();
+
     // called by SystemManager::Process() for each system.  this will need to be fast.
     //  check timers and call appropriate functions as needed.
 
@@ -357,6 +365,13 @@ void SpawnMgr::SpawnKilled(SystemBubble* pBubble, uint32 itemID, uint32 killerID
 {
     if (pBubble == nullptr)
         return;
+
+    // A site's pirate can be killed away from the site, so this does not depend on the bubble.
+    for (auto& entry : m_anomalySites) {
+        std::vector<uint32>& npcs = entry.second.npcs;
+        npcs.erase(std::remove(npcs.begin(), npcs.end(), itemID), npcs.end());
+    }
+
     if (pBubble->IsBelt()) {
         _log(SPAWN__DEPOP, "SpawnMgr::SpawnKilled::Belt - called by %u.", itemID);
         // if any SpawnEntry still exists for this bubble, reset group timer.
@@ -398,28 +413,11 @@ void SpawnMgr::SpawnKilled(SystemBubble* pBubble, uint32 itemID, uint32 killerID
             pBubble->SetSpawned(false);
     } else if (pBubble->IsAnomaly()) {
         _log(SPAWN__DEPOP, "SpawnMgr::SpawnKilled::Anomaly - called by %u.", itemID);
-        if (m_spawns.count(pBubble->GetID()) == 1) {
-            // last npc in this wave.  get data needed for next wave, if applicable.
-            SpawnEntryDef::iterator itr = m_spawns.find(pBubble->GetID());
-            if (itr == m_spawns.end())
-                return; // this is an error.
-            MakeSpawn(pBubble, itr->second.factionID, itr->second.spawnClass, itr->second.level);
-            // now remove this spawn from map.
-            m_spawns.erase(itr);
-            // unlock warp gate if applicable
-        } else if (m_spawns.count(pBubble->GetID()) < 1) {
-            // this is an error...
-        } else {
-            // there are still npcs in this wave....continue.
-        }
+        // Site pirates were dropped from m_anomalySites above, and ProcessAnomalySites() sends the next wave.
+        // This only drops NPCs that got here some other way, such as belt rats that moved.
+        RemoveSpawn(pBubble->GetID(), itemID);
 
-        /*  this needs to deal with multiple things.
-         * 1- unlocking warp gates when needed per wave
-         * 2- dropping loot according to (wave/dungeon/template)?
-         * 3- after last spawn, possible escelation per dungeon type?   this should signal anomaly mgr to create the escelation
-         * 4- spawn next wave, if applicable  (code above...currently testing)
-         * 5- more/others?
-         */
+        /** @todo unlock warp gates per wave, and possible escalation after the last one */
     } else if (pBubble->IsMission()) {
         _log(SPAWN__DEPOP, "SpawnMgr::SpawnKilled::Mission - NPC %u killed by character %u.", itemID, killerID);
         RemoveSpawn(pBubble->GetID(), itemID);
@@ -489,131 +487,211 @@ void SpawnMgr::SpawnKilled(SystemBubble* pBubble, uint32 itemID, uint32 killerID
     }
 }
 
-// Spawn an individual enemy inside a dungeon (called by dungeonMgr)
-void SpawnMgr::DoSpawnForAnomaly(SystemBubble* pBubble, GPoint pos, uint8 level, uint16 typeID)
+// Seconds between the death of the last pirate of a wave and the arrival of the next wave.
+static constexpr uint32 kAnomalyWaveDelay = 5;
+
+uint32 SpawnMgr::GetAnomalyFaction(uint32 factionID)
 {
-    if (pBubble == nullptr)
-        return;
-    pBubble->SetAnomaly();
+    RatFactionGroupsMap groups;
+    if (factionID != 0 && sDataMgr.GetNPCGroups(factionID, groups))
+        return factionID;
+    return factionRogueDrones;
+}
 
-    float secRating = m_system->GetSecValue();
-
-    // Get faction of enemy based on item type
-    Inv::TypeData objType;
-    sDataMgr.GetType(typeID, objType);
-    uint32 factionID = sDataMgr.GetRaceFaction(objType.race);
-
-    if (is_log_enabled(SPAWN__MESSAGE))
-        _log(SPAWN__MESSAGE, "SpawnMgr::DoSpawnForAnomaly() - faction: %s, region %u.", \
-                sDataMgr.GetFactionName(factionID).c_str(), m_system->GetRegionID());
-
-    SpawnGroup group;
-    group.quantity = 1;
-    group.typeID = typeID;
-
-    // A missing faction/class mapping yields typeID 0. Do not create
-    // invalid NPCs or mark an empty belt bubble as successfully spawned.
-    m_toSpawn.erase(std::remove_if(m_toSpawn.begin(), m_toSpawn.end(),
-                     [](const SpawnGroup& group) {
-                         return group.typeID == 0 || group.quantity == 0;
-                     }), m_toSpawn.end());
-
-    if (!m_toSpawn.empty()) {
-        if (is_log_enabled(SPAWN__MESSAGE)) {
-            _log(SPAWN__MESSAGE, "SpawnMgr::DoSpawnForAnomaly() - toSpawn size is %u.", m_toSpawn.size());    //variable
-            _log(SPAWN__MESSAGE, "SpawnMgr::DoSpawnForAnomaly() - Creating spawn for %s in bubbleID %u.", \
-            sDataMgr.GetFactionName(factionID).c_str(), pBubble->GetID());
+uint16 SpawnMgr::GetAnomalyShipType(uint32 factionID, uint8 shipClass)
+{
+    // Ordinary pirates of each inventory group, as {regular, elite}. This is static data, so it is
+    // collected once for all systems.
+    static std::map<uint16, std::array<std::vector<uint16>, 2>> shipTypes;
+    if (shipTypes.empty()) {
+        std::map<uint16, Inv::TypeData> allTypes;
+        sDataMgr.GetTypes(allTypes);
+        for (const auto& entry : allTypes) {
+            const EvEAnomalySites::ShipKind kind = EvEAnomalySites::ClassifyShip(entry.second.name);
+            if (kind == EvEAnomalySites::ShipKind::None)
+                continue;
+            // A few types have no hitpoints or speed in the static data.
+            const ItemType* pType = sItemFactory.GetType(entry.first);
+            if (pType == nullptr || pType->GetAttribute(AttrHP).get_double() <= 0
+                || pType->GetAttribute(AttrMaxVelocity).get_double() <= 0)
+                continue;
+            shipTypes[entry.second.groupID][kind == EvEAnomalySites::ShipKind::Elite ? 1 : 0].push_back(entry.first);
         }
-
-        GPoint startPos(pos);
-        GPoint warpToPoint(startPos);
-
-        std::string name = objType.name;
-
-        uint32 corpID = sDataMgr.GetFactionCorp(factionID);
-        FactionData data = FactionData();
-            data.allianceID = factionID;    // this is to set wreck salvage correctly (tests for faction)
-            data.corporationID = corpID;
-            data.factionID = (factionID == factionRogueDrones ? 0 : factionID); // the faction of rogue drones is wrong....should be "0" for client to use it right.
-            data.ownerID = corpID;
-
-        NPC* pNPC(nullptr);
-        InventoryItemRef iRef(nullptr);
-        for (auto cur : m_toSpawn) {
-            ItemData idata(cur.typeID, corpID, m_system->GetID(), flagNone, "", startPos, name.c_str());
-            for (uint8 x=0; x < cur.quantity; ++x) {
-                iRef = sItemFactory.SpawnItem(idata);
-                if (iRef.get() == nullptr) {
-                    _log(SPAWN__ERROR, "Failed to spawn item type %u.", cur.typeID);
-                    continue;
-                }
-
-                _log(SPAWN__POP, "SpawnMgr::MakeSpawn - Spawning NPC type %u (%u)", cur.typeID, iRef->itemID());
-
-                pNPC = new NPC(iRef, m_services, m_system, data, this);
-                if (pNPC == nullptr)
-                    continue;
-
-                if (!pNPC->Load()) {
-                    _log(SPAWN__ERROR, "Failed to load NPC data for NPC %u with type %u, depoping.", pNPC->GetID(), pNPC->GetSelf()->typeID());
-                    pNPC->Delete();
-                    continue;
-                }
-
-                m_system->AddNPC(pNPC);
-
-                pNPC->DestinyMgr()->SetPosition(startPos);
-
-                // For large ships, warp them in from a distance
-                if (iRef->GetAttribute(AttrMass) > 10000000) {
-                    // adjust warpIn point so show some variation instead of a straight line.
-                    GPoint warpTo(warpToPoint);
-                    warpTo.MakeRandomPointOnSphere(rand()%(12) *1000);  // random point (1-12) x 1k from center
-                    pNPC->DestinyMgr()->WarpTo(warpTo, (MakeRandomInt(-5, 10) *1000));
-                }
-
-                // Temporary: generate random spawn class
-                uint8 sClass = rand()%(12) + 1;
-
-                SpawnEntry se = SpawnEntry();
-                se.enabled = false;
-                se.groupID = iRef->type().groupID();
-                se.itemID = iRef->itemID();
-                se.total = cur.quantity;
-                se.number = x+1;
-                se.typeID = cur.typeID;
-                se.spawnID = m_spawnID;
-                se.corpID = corpID;
-                se.factionID = factionID;
-                se.spawnClass = sClass;
-                se.spawnGroup = GetSpawnGroup(sClass);
-                se.level = level;
-                if (sClass <= Spawn::Class::Officer) {  // this spawn is for rat.
-                    se.stamp = 0;   // this is for respawn time...do not set here.
-                } else {
-                    se.stamp = sEntityList.GetStamp(); // set time of this spawn for ??
-                }
-                m_spawns.emplace(pBubble->GetID(), se);
-                _log(SPAWN__TRACE, "MakeSpawn() adding SpawnEntry with ID %u to m_spawns. Class: %s, Group:%s, Level: %u.", \
-                            se.spawnID, GetSpawnClassName(se.spawnClass).c_str(), GetSpawnGroupName(se.spawnGroup).c_str(), level);
-            }
-        }
-        
-    ++m_spawnID;
-    m_bubbles.push_back(pBubble);
-
-    //cleanup
-    m_toSpawn.clear();
-    m_ratSpawns.clear();
-
-    _log(SPAWN__TRACE, "MakeSpawn() completed in %s(%u) with %u bubbles in m_bubbles and %u entities in m_spawns.", \
-                m_system->GetName(), m_system->GetID(), m_bubbles.size(), m_spawns.size());
-        return;
-    } else {
-        _log(SPAWN__ERROR, "SpawnMgr::PrepSpawn() - Nothing to spawn.");
     }
 
-    return;
+    // Classes 15 to 21 of npcClassGroup are the "Deadspace ..." versions of 1 to 7. Go by the name of
+    // the group, because Angel Cartel battlecruisers and battleships are swapped in that table.
+    RatFactionGroupsMap groups;
+    sDataMgr.GetNPCGroups(factionID, groups);
+    const bool elite = (shipClass == 2 || shipClass == 5);
+    for (uint8 deadspaceClass = 15; deadspaceClass <= 21; ++deadspaceClass) {
+        const auto mapping = groups.find(deadspaceClass);
+        if (mapping == groups.end())
+            continue;
+        Inv::GrpData group = {};
+        sDataMgr.GetGroup(mapping->second, group);
+        if (group.id == 0 || !EvEBeltRats::MatchesGroupHull(shipClass, group.name))
+            continue;
+        const auto types = shipTypes.find(mapping->second);
+        if (types == shipTypes.end())
+            continue;
+        const std::vector<uint16>& wanted = types->second[elite ? 1 : 0];
+        const std::vector<uint16>& candidates = wanted.empty() ? types->second[elite ? 0 : 1] : wanted;
+        if (!candidates.empty())
+            return candidates[MakeRandomInt(0, candidates.size() - 1)];
+    }
+    return 0;
+}
+
+void SpawnMgr::AddAnomalySite(uint32 anomalyID, const GPoint& pos, uint32 factionID)
+{
+    AnomalySite site;
+    site.position = pos;
+    site.factionID = factionID;
+    m_anomalySites[anomalyID] = site;
+
+    SystemBubble* pBubble = sBubbleMgr.FindBubble(m_system->GetID(), pos);
+    if (pBubble != nullptr)
+        pBubble->SetAnomaly();
+    if (!m_anomalyTimer.Enabled())
+        m_anomalyTimer.Start(2000);
+}
+
+void SpawnMgr::StartAnomalyWaves(uint32 anomalyID, uint8 spawnClass)
+{
+    auto itr = m_anomalySites.find(anomalyID);
+    if (itr == m_anomalySites.end())
+        return;
+    itr->second.spawnClass = spawnClass;
+    if (!SpawnNextAnomalyWave(anomalyID, itr->second))
+        _log(SPAWN__ERROR, "StartAnomalyWaves() - No pirates for %s site %u of faction %u in %s(%u).",
+             GetSpawnClassName(spawnClass).c_str(), anomalyID, itr->second.factionID,
+             m_system->GetName(), m_system->GetID());
+}
+
+bool SpawnMgr::DoSpawnForAnomaly(uint32 anomalyID, const GPoint& pos, uint16 typeID)
+{
+    auto itr = m_anomalySites.find(anomalyID);
+    if (itr == m_anomalySites.end())
+        return false;
+    return SpawnAnomalyNPC(anomalyID, itr->second, typeID, pos);
+}
+
+bool SpawnMgr::SpawnAnomalyNPC(uint32 anomalyID, AnomalySite& site, uint16 typeID, const GPoint& pos)
+{
+    const uint32 corpID = sDataMgr.GetFactionCorp(site.factionID);
+    FactionData data = FactionData();
+        data.allianceID = site.factionID;   // this is to set wreck salvage correctly (tests for faction)
+        data.corporationID = corpID;
+        data.factionID = (site.factionID == factionRogueDrones ? 0 : site.factionID);  // client wants 0 for drones
+        data.ownerID = corpID;
+
+    // DBCleaner removes "livedungeon" items that a crash left behind
+    const std::string info = "livedungeon_" + std::to_string(anomalyID);
+    ItemData idata(typeID, corpID, m_system->GetID(), flagNone, "", pos, info.c_str());
+    InventoryItemRef iRef = sItemFactory.SpawnItem(idata);
+    if (iRef.get() == nullptr) {
+        _log(SPAWN__ERROR, "SpawnAnomalyNPC() - Failed to spawn item type %u.", typeID);
+        return false;
+    }
+
+    NPC* pNPC = new NPC(iRef, m_services, m_system, data, this);
+    if (!pNPC->Load()) {
+        _log(SPAWN__ERROR, "SpawnAnomalyNPC() - Failed to load NPC %u of type %u.", iRef->itemID(), typeID);
+        SafeDelete(pNPC);
+        iRef->Delete();
+        return false;
+    }
+
+    m_system->AddNPC(pNPC);
+    pNPC->DestinyMgr()->SetPosition(pos);
+    site.npcs.push_back(iRef->itemID());
+    _log(SPAWN__POP, "SpawnAnomalyNPC() - %s(%u) at site %u.", iRef->name(), iRef->itemID(), anomalyID);
+    return true;
+}
+
+bool SpawnMgr::SpawnNextAnomalyWave(uint32 anomalyID, AnomalySite& site)
+{
+    site.npcs.clear();
+    site.nextWaveTime = 0;
+
+    RatSpawnClassVec waves;
+    if (site.spawnClass == Spawn::Class::None || !sDataMgr.GetNPCClasses(site.spawnClass, waves))
+        return false;
+    std::sort(waves.begin(), waves.end(),
+              [](const RatSpawnClass& a, const RatSpawnClass& b) { return a.sub < b.sub; });
+
+    // The last wave of some sites is only a faction commander. Commanders are not spawned here, so
+    // such a wave is empty and gets skipped.
+    while (site.npcs.empty() && site.nextWave < waves.size()) {
+        const RatSpawnClass& wave = waves[site.nextWave++];
+        const uint8 counts[] = { wave.f, wave.af, wave.d, wave.c, wave.ac, wave.bc, wave.bs };
+        for (uint8 shipClass = 1; shipClass <= 7; ++shipClass) {
+            for (uint8 i = 0; i < counts[shipClass - 1]; ++i) {
+                const uint16 typeID = GetAnomalyShipType(site.factionID, shipClass);
+                if (typeID == 0) {
+                    _log(SPAWN__WARNING, "SpawnNextAnomalyWave() - Faction %u has no site ships of class %u.",
+                         site.factionID, shipClass);
+                    break;
+                }
+                // around the warp-in point, close enough to see but not on top of the player
+                GPoint pos(site.position);
+                pos.MakeRandomPointOnSphereLayer(8000, 20000);
+                SpawnAnomalyNPC(anomalyID, site, typeID, pos);
+            }
+        }
+    }
+
+    if (site.npcs.empty())
+        return false;
+    _log(SPAWN__MESSAGE, "SpawnNextAnomalyWave() - %s site %u in %s(%u): wave %u of %u, %u ships.",
+         GetSpawnClassName(site.spawnClass).c_str(), anomalyID, m_system->GetName(), m_system->GetID(),
+         site.nextWave, static_cast<uint32>(waves.size()), static_cast<uint32>(site.npcs.size()));
+    return true;
+}
+
+// Sends the next wave once a site's pirates are gone, and retires the site after the last one.
+void SpawnMgr::ProcessAnomalySites()
+{
+    for (auto itr = m_anomalySites.begin(); itr != m_anomalySites.end(); ) {
+        const uint32 anomalyID = itr->first;
+        AnomalySite& site = itr->second;
+        SystemBubble* pBubble = sBubbleMgr.FindBubble(m_system->GetID(), site.position);
+
+        if (site.cleared) {
+            // leave the scenery in place until everyone has left
+            if (pBubble == nullptr || !pBubble->HasPlayers()) {
+                m_dungMgr->RemoveDungeon(anomalyID);
+                itr = m_anomalySites.erase(itr);
+                continue;
+            }
+            ++itr;
+            continue;
+        }
+
+        // Pirates that were lured away from the site no longer hold up the next wave. Those of a
+        // template may be in other rooms, so they always count.
+        site.npcs.erase(std::remove_if(site.npcs.begin(), site.npcs.end(), [&](uint32 npcID) {
+            SystemEntity* pSE = m_system->GetSE(npcID);
+            return pSE == nullptr
+                || (site.spawnClass != Spawn::Class::None && pSE->SysBubble() != pBubble);
+        }), site.npcs.end());
+
+        if (site.npcs.empty()) {
+            if (site.nextWaveTime == 0) {
+                site.nextWaveTime = sEntityList.GetStamp() + kAnomalyWaveDelay;
+            } else if (sEntityList.GetStamp() >= site.nextWaveTime && !SpawnNextAnomalyWave(anomalyID, site)) {
+                _log(SPAWN__MESSAGE, "ProcessAnomalySites() - Site %u in %s(%u) is cleared.",
+                     anomalyID, m_system->GetName(), m_system->GetID());
+                site.cleared = true;
+                m_system->GetAnomMgr()->SiteCleared(anomalyID);
+            }
+        }
+        ++itr;
+    }
+
+    if (m_anomalySites.empty())
+        m_anomalyTimer.Disable();
 }
 
 void SpawnMgr::DoSpawnForIncursion(SystemBubble* pBubble, uint32 regionID)
