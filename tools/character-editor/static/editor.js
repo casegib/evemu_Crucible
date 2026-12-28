@@ -1,5 +1,4 @@
 "use strict";
-const $ = (selector) => document.querySelector(selector);
 const LEVELS = ["0", "I", "II", "III", "IV", "V"];
 const NUMBER_FIELDS = { isk: ["ISK", 0, 1e15], aurum: ["AURUM", 0, 1e12], security: ["Security status", -10, 10], bounty: ["Bounty", 0, 1e15] };
 const ATTRIBUTES = ["intelligence", "perception", "charisma", "willpower", "memory"];
@@ -225,7 +224,8 @@ function collect() {
     const from = savedLevel(id), to = draft[id], name = skillById.get(Number(id)).name;
     return to === null ? `Remove ${name}` : from === null ? `Add ${name} ${LEVELS[to]}` : `${name} ${LEVELS[from]} to ${LEVELS[to]}`;
   });
-  return { changes, lines: [...skillLines, ...lines], problems, queue: ids.some((id) => pilot.queue.includes(Number(id))) };
+  if (additions.length) changes.items = itemChanges();
+  return { changes, lines: [...skillLines, ...itemLines(), ...lines], problems, queue: ids.some((id) => pilot.queue.includes(Number(id))) };
 }
 
 function drawPending() {
@@ -266,6 +266,7 @@ function show(state) {
   if (pilot.undo) $("#undo").replaceChildren("Undo last save", element("small", { textContent: pilot.undo.summary, title: pilot.undo.summary }));
   $("#undo").disabled = pilot.online;
   fillRecord();
+  resetInventory();
   draw();
   if (pilot.online) notice(`${pilot.name} is in the game. You can look, but saving has to wait until they log out.`, "wait");
 }
@@ -290,7 +291,8 @@ const mayLeave = () => !pilot || !collect().lines.length || confirm(`Discard the
 
 const confirmUndo = () => confirm(
   `This sets the values from ${new Date(pilot.undo.time * 1000).toLocaleString()} back to what they were before that save. `
-  + "Anything gained since in those values, such as ISK, is lost. Undo it?");
+  + "Anything gained since in those values, such as ISK, is lost. "
+  + (pilot.undo.items ? "Items it added are taken away again, unless they have been moved, used or sold. " : "") + "Undo it?");
 
 async function listPilots() {
   const pilots = await api("/api/characters");
@@ -327,7 +329,7 @@ $("#undo").onclick = () => mayLeave() && confirmUndo() && run(async () => {
   show(state);
   await listPilots();
 });
-$("#discard").onclick = () => { draft = {}; fillRecord(); draw(); };
+$("#discard").onclick = () => { draft = {}; additions = []; fillRecord(); draw(); drawInventory(); };
 $("#refresh").onclick = () => {
   if (pilot && collect().lines.length) return run(listPilots);
   return pilot ? open(pilot.id) : run(listPilots);
