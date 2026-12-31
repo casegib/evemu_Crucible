@@ -104,7 +104,7 @@ class Flying(unittest.IsolatedAsyncioTestCase):
             return docked
 
         with mock.patch.object(pilots, "DOCKED", (12, 15)), mock.patch.object(pilots.Flight, "fly_to", noted):
-            lives = [asyncio.create_task(pilots.live(one, home, 0)) for one in crew[:2]]
+            lives = []
             watcher = Observer("observer")
             try:
                 character = await pilots.settle(crew[2], home)
@@ -113,7 +113,12 @@ class Flying(unittest.IsolatedAsyncioTestCase):
                 flight.ship = roster.whereabouts(character)["ship"]
                 await watcher.call("charUnboundMgr", "SelectCharacterID", character, False, None)
                 await asyncio.sleep(pilots.SESSION_CHANGE)
+                if not watcher.session.get("stationid"):        # an earlier run left it in space
+                    await flight.take_controls()
+                    await fly_to(flight, next(iter(home.stations)))
+                    await asyncio.sleep(pilots.SESSION_CHANGE)
                 await flight.undock(watcher.session["stationid"])
+                lives += [asyncio.create_task(pilots.live(one, home, 0)) for one in crew[:2]]
                 async with asyncio.timeout(240):
                     while min(map(len, flown.values())) < 2:
                         self.assertFalse(any(life.done() for life in lives), "a pilot gave up")
