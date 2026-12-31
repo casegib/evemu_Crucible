@@ -547,6 +547,15 @@ void Client::ProcessClient() {
                 } break;
                 case Player::State::Undock: {
                     _log(CLIENT__TIMER, "ProcessClient()::CheckState():  case: Undock");
+                    // The state is sent once, and the client drops it when it has no ballpark yet. A client that is still
+                    // loading would be left with a black screen, so keep the ship at the station until it binds one.
+                    if (!m_beyonce) {
+                        SetStateTimer(Player::State::Undock, Player::Timer::Default);
+                        break;
+                    }
+                    // Loading may have used up the time that UndockFromStation() gave.
+                    m_undock = true;
+                    SetInvulTimer(Player::Timer::UndockInvul);
                     pShipSE->DestinyMgr()->Undock(m_movePoint);
                     SetBallPark();
                     m_clientState = Player::State::Idle;
@@ -1074,6 +1083,7 @@ void Client::UndockFromStation() {
 
     m_invul = true;
     m_undock = true;
+    m_beyonce = false;      // the client makes and binds a new ballpark every time it enters space
     //set position and direction of docking ramp for later use
     m_dockPoint = m_stationData.dockPosition;
     m_movePoint = m_stationData.dockOrientation;

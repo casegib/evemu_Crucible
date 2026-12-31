@@ -40,22 +40,19 @@
  * MARKET__DB_TRACE
  */
 
-PyRep *MarketDB::GetStationAsks(uint32 stationID) {
+// The cheapest sell order of each type in one station, system or region, and the oldest of them when prices are equal.
+// Each type is one index lookup. Seeded orders all have the same price, so a join on the lowest price would match, and
+// read, nearly every order of the region while the whole server waits.
+static PyRep* GetBestAsks(const char* column, uint32 locationID) {
     DBQueryResult res;
     if (!sDatabase.RunQuery(res,
         "SELECT orders.typeID, orders.price, orders.volRemaining, orders.stationID "
-        " FROM mktOrders AS orders "
-        " INNER JOIN ("
-        "   SELECT MIN(candidate.orderID) AS orderID "
-        "   FROM mktOrders AS candidate "
-        "   INNER JOIN ("
-        "     SELECT typeID, MIN(price) AS minPrice "
-        "     FROM mktOrders WHERE stationID=%u AND bid=%u GROUP BY typeID"
-        "   ) AS cheapest ON cheapest.typeID=candidate.typeID AND cheapest.minPrice=candidate.price "
-        "   WHERE candidate.stationID=%u AND candidate.bid=%u "
-        "   GROUP BY candidate.typeID"
-        " ) AS best ON best.orderID=orders.orderID", stationID, Market::Type::Sell, stationID, Market::Type::Sell))
-        //" LIMIT %u",  stationID, sConfig.market.StationOrderLimit))
+        " FROM invTypes AS types "
+        " INNER JOIN mktOrders AS orders ON orders.orderID=("
+        "   SELECT candidate.orderID FROM mktOrders AS candidate "
+        "   WHERE candidate.%s=%u AND candidate.bid=%u AND candidate.typeID=types.typeID "
+        "   ORDER BY candidate.price, candidate.orderID LIMIT 1"
+        " )", column, locationID, Market::Type::Sell))
     {
         codelog(MARKET__DB_ERROR, "Error in query: %s", res.error.c_str());
         return nullptr;
@@ -66,62 +63,18 @@ PyRep *MarketDB::GetStationAsks(uint32 stationID) {
     //the marshalling of those well enough right now, and this object
     //provides the same interface. It is significantly bigger on the wire though.
     return DBResultToIndexRowset(res, "typeID");
+}
+
+PyRep *MarketDB::GetStationAsks(uint32 stationID) {
+    return GetBestAsks("stationID", stationID);
 }
 
 PyRep *MarketDB::GetSystemAsks(uint32 solarSystemID) {
-    DBQueryResult res;
-    if (!sDatabase.RunQuery(res,
-        "SELECT orders.typeID, orders.price, orders.volRemaining, orders.stationID "
-        " FROM mktOrders AS orders "
-        " INNER JOIN ("
-        "   SELECT MIN(candidate.orderID) AS orderID "
-        "   FROM mktOrders AS candidate "
-        "   INNER JOIN ("
-        "     SELECT typeID, MIN(price) AS minPrice "
-        "     FROM mktOrders WHERE solarSystemID=%u AND bid=%u GROUP BY typeID"
-        "   ) AS cheapest ON cheapest.typeID=candidate.typeID AND cheapest.minPrice=candidate.price "
-        "   WHERE candidate.solarSystemID=%u AND candidate.bid=%u "
-        "   GROUP BY candidate.typeID"
-        " ) AS best ON best.orderID=orders.orderID", solarSystemID, Market::Type::Sell, solarSystemID, Market::Type::Sell))
-        //" LIMIT %u", solarSystemID, sConfig.market.SystemOrderLimit))
-    {
-        codelog(MARKET__DB_ERROR, "Error in query: %s", res.error.c_str());
-        return nullptr;
-    }
-
-    //NOTE: this SHOULD return a crazy dbutil.RowDict object which is
-    //made up of packed blue.DBRow objects, but we do not understand
-    //the marshalling of those well enough right now, and this object
-    //provides the same interface. It is significantly bigger on the wire though.
-    return DBResultToIndexRowset(res, "typeID");
+    return GetBestAsks("solarSystemID", solarSystemID);
 }
 
 PyRep *MarketDB::GetRegionBest(uint32 regionID) {
-    DBQueryResult res;
-    if (!sDatabase.RunQuery(res,
-        "SELECT orders.typeID, orders.price, orders.volRemaining, orders.stationID "
-        " FROM mktOrders AS orders "
-        " INNER JOIN ("
-        "   SELECT MIN(candidate.orderID) AS orderID "
-        "   FROM mktOrders AS candidate "
-        "   INNER JOIN ("
-        "     SELECT typeID, MIN(price) AS minPrice "
-        "     FROM mktOrders WHERE regionID=%u AND bid=%u GROUP BY typeID"
-        "   ) AS cheapest ON cheapest.typeID=candidate.typeID AND cheapest.minPrice=candidate.price "
-        "   WHERE candidate.regionID=%u AND candidate.bid=%u "
-        "   GROUP BY candidate.typeID"
-        " ) AS best ON best.orderID=orders.orderID", regionID, Market::Type::Sell, regionID, Market::Type::Sell))
-        //" LIMIT %u", regionID, Market::Type::Sell, sConfig.market.RegionOrderLimit))
-    {
-        codelog(MARKET__DB_ERROR, "Error in query: %s", res.error.c_str());
-        return nullptr;
-    }
-
-    //NOTE: this SHOULD return a crazy dbutil.RowDict object which is
-    //made up of packed blue.DBRow objects, but we do not understand
-    //the marshalling of those well enough right now, and this object
-    //provides the same interface. It is significantly bigger on the wire though.
-    return DBResultToIndexRowset(res, "typeID");
+    return GetBestAsks("regionID", regionID);
 }
 
 bool MarketDB::ReadOrders(DBcore& database, uint32 regionID, uint32 typeID, DBQueryResult& rows)
