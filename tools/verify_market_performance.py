@@ -23,7 +23,9 @@ for name, fields in indexes.items():
     assert f"DROP INDEX IF EXISTS {name}" in down
 assert not any(dml in up.upper() for dml in ("DELETE FROM", "TRUNCATE", "DROP TABLE"))
 for key in ("stationID", "solarSystemID", "regionID"):
-    assert f"WHERE {key}=%u AND bid=%u GROUP BY typeID" in db
+    assert f'GetBestAsks("{key}", {key})' in db
+assert "WHERE candidate.%s=%u AND candidate.bid=%u AND candidate.typeID=types.typeID" in db
+assert "ORDER BY candidate.price, candidate.orderID LIMIT 1" in db
 assert db.count("WHERE regionID=%u AND typeID=%u AND bid=%u") == 2
 assert "ObjectCachedMethodID method_id(GetName().c_str(), method_name.c_str());" in proxy
 process = bot.split("void MarketBotMgr::Process(bool overrideTimer)", 1)[1].split(
