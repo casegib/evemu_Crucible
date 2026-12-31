@@ -65,6 +65,25 @@ services:
     volumes:
       - editor_data:/data
 
+  # Pilots that log in like players and fly around. Not started by a plain "docker compose up".
+  # See tools/bot-pilots/README.md.
+  bot-pilots:
+    build: tools/bot-pilots
+    profiles: ["tools"]
+    restart: unless-stopped
+    depends_on: # The pilots wait for the server by themselves. Listing it here could restart it.
+      db:
+        condition: service_healthy
+    environment:
+      - BOT_PILOTS=${BOT_PILOTS:-5}
+      - BOT_SYSTEM=${BOT_SYSTEM:-}
+      - BOT_DOCKED_MIN=${BOT_DOCKED_MIN:-60}
+      - BOT_DOCKED_MAX=${BOT_DOCKED_MAX:-300}
+      - MARIADB_HOST=db
+      - MARIADB_USER=${MARIADB_USER:-evemu}
+      - MARIADB_PASSWORD=${MARIADB_PASSWORD:-evemu}
+      - MARIADB_DATABASE=${MARIADB_DATABASE:-evemu}
+
 volumes:
   db:
   server_cache:
