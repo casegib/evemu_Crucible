@@ -43,7 +43,7 @@ protected:
     PyResult GetOfferJournalInfo(PyCallArgs& call);
     PyResult GetEntryPoint(PyCallArgs& call);
     PyResult GotoLocation(PyCallArgs& call, PyString* locationType, PyInt* locationNumber, PyRep* referringAgentID);
-    PyResult WarpToLocation(PyCallArgs& call, PyString* locationType, PyInt* locationNumber, PyFloat* warpRange, PyBool* fleet, PyInt* referringAgentID);
+    PyResult WarpToLocation(PyCallArgs& call, PyString* locationType, PyInt* locationNumber, PyRep* warpRange, PyRep* fleet, PyRep* referringAgentID);
 
 private:
     PyTuple* GetMissionObjectives(Client* pClient, MissionOffer& offer);

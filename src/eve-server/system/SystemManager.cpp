@@ -32,6 +32,7 @@
 #include "exploration/Probes.h"
 #include "map/MapData.h"
 #include "map/MapDB.h"
+#include "missions/MiningSite.h"
 #include "npc/Drone.h"
 #include "npc/NPC.h"
 #include "npc/Sentry.h"
@@ -193,7 +194,12 @@ bool SystemManager::BootSystem() {
     //start minute timer
     m_minutetimer.Start(60000);
 
-    return (m_loaded = true);
+    m_loaded = true;
+
+    // place the asteroids of accepted mining missions here again
+    MiningSite::Restore(this);
+
+    return true;
 }
 
 bool SystemManager::LoadCosmicMgrs()

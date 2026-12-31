@@ -447,6 +447,7 @@ void SpawnMgr::SpawnKilled(SystemBubble* pBubble, uint32 itemID, uint32 killerID
             if (pAgent != nullptr
                 && pAgent->HasMission(pBubble->GetMissionCharacterID(), offer)
                 && offer.offerID == pBubble->GetMissionOfferID()
+                && offer.typeID == Mission::Type::Encounter
                 && offer.stateID == Mission::State::Accepted
                 && offer.courierAmount > 0) {
                 offer.courierTypeID = (allMissionNPCsDestroyed

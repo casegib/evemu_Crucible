@@ -33,6 +33,7 @@
 #include "EVE_AgentHelpers.h"
 #include "agents/AgentBound.h"
 #include "agents/AgentMgrService.h"
+#include "missions/MiningSite.h"
 #include "station/Station.h"
 #include "services/ServiceManager.h"
 #include "system/SystemEntity.h"
@@ -83,6 +84,73 @@ std::string EliteSecurityMissionBriefing(const MissionOffer& offer)
                 "\n\nREWARD\n500,000,000 ISK"
                 "\nTIME LIMIT\n120 minutes from acceptance.";
     return briefing;
+}
+
+// Mining missions have no localized messages for their title and text. The
+// client shows a string as it is wherever it takes the ID of a message.
+PyRep* MissionTitle(const MissionOffer& offer)
+{
+    if (offer.typeID == Mission::Type::Mining)
+        return new PyString(offer.name);
+    if (Mission::IsSyntheticSecurityEncounter(offer.missionID))
+        return PyStatic.NewNone();
+    return new PyInt(offer.missionID);
+}
+
+PyRep* MissionBriefing(const MissionOffer& offer)
+{
+    if (offer.typeID == Mission::Type::Mining) {
+        CourierData mission = CourierData();
+        sMissionDataMgr.GetMiningData(offer.missionID, mission);
+        return new PyString(mission.briefing);
+    }
+    if (Mission::IsSyntheticSecurityEncounter(offer.missionID))
+        return PyStatic.NewNone();
+    return new PyInt(offer.briefingID);
+}
+
+// Client keywords for the site in space.
+uint32 DungeonLocationID(const MissionOffer& offer)
+{
+    // the client looks this up by name, and doesn't know the beacon of a mining site
+    return offer.typeID == Mission::Type::Mining ? offer.dungeonSolarSystemID : offer.dungeonLocationID;
+}
+
+// The site in space, as the client lists it with the objectives. With the
+// coordinates the client's menu of the location has a warp to the site.
+PyDict* MissionSite(const MissionOffer& offer)
+{
+    const uint32 systemID = Mission::SiteSystemID(offer);
+    if ((offer.typeID != Mission::Type::Mining && Mission::SiteBeaconID(offer) == 0) || !IsSolarSystemID(systemID))
+        return nullptr;
+
+    PyDict* location = new PyDict();
+        location->SetItemString("typeID", new PyInt(EVEDB::invTypes::SolarSystem));
+        location->SetItemString("locationID", new PyInt(systemID));
+        location->SetItemString("solarsystemID", new PyInt(systemID));
+        location->SetItemString("locationType", new PyString("dungeon"));
+        location->SetItemString("agentID", new PyInt(offer.agentID));
+    // no need to load a solar system for this, because the warp is only for a ship that is in it
+    if (Mission::SiteBeaconID(offer) != 0 && sEntityList.IsSystemLoaded(systemID)) {
+        SystemManager* pSystem = sEntityList.FindOrBootSystem(systemID);
+        SystemEntity* pBeacon = (pSystem != nullptr ? pSystem->GetSE(Mission::SiteBeaconID(offer)) : nullptr);
+        if (pBeacon != nullptr) {
+            const GPoint& position = pBeacon->GetPosition();
+            PyTuple* coords = new PyTuple(3);
+                coords->SetItem(0, new PyFloat(position.x));
+                coords->SetItem(1, new PyFloat(position.y));
+                coords->SetItem(2, new PyFloat(position.z));
+            location->SetItemString("coords", coords);
+        }
+    }
+
+    // the client shows a completionStatus only for a site that is over
+    PyDict* site = new PyDict();
+        site->SetItemString("dungeonID", new PyInt(offer.missionID));
+        site->SetItemString("optional", new PyBool(false));
+        site->SetItemString("objectiveCompleted", PyStatic.NewNone());
+        site->SetItemString("location", location);
+    return site;
 }
 
 } // namespace
@@ -210,7 +278,7 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                         agentSays->SetItem(0, new PyString(briefing));
                         agentSays->SetItem(1, PyStatic.NewNone());
                     } else {
-                        agentSays->SetItem(0, new PyInt(offer.briefingID));
+                        agentSays->SetItem(0, MissionBriefing(offer));
                         agentSays->SetItem(1, new PyInt(offer.characterID));
                     }
                 } else {
@@ -249,7 +317,7 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
             case RequestMission: {  //2
                 MissionOffer offer = MissionOffer();
                 if (!m_agent->MakeOffer(pchar->itemID(), offer)) {
-                    agentSays->SetItem(0, new PyString("No suitable security mission is available from this agent right now. You may already have an offer from this agent, or its mission templates may be unavailable."));
+                    agentSays->SetItem(0, new PyString("No suitable mission is available from this agent right now. You may already have an offer from this agent, or its mission templates may be unavailable."));
                     agentSays->SetItem(1, PyStatic.NewNone());
                     break;
                 }
@@ -286,7 +354,7 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                         "120 minutes from acceptance."));
                     agentSays->SetItem(1, PyStatic.NewNone());
                 } else {
-                    agentSays->SetItem(0, new PyInt(offer.briefingID));
+                    agentSays->SetItem(0, MissionBriefing(offer));
                     agentSays->SetItem(1, new PyInt(offer.characterID));
                 }
 
@@ -338,7 +406,7 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                     agentSays->SetItem(0, new PyString(briefing));
                     agentSays->SetItem(1, PyStatic.NewNone());
                 } else {
-                    agentSays->SetItem(0, new PyInt(offer.briefingID));
+                    agentSays->SetItem(0, MissionBriefing(offer));
                     agentSays->SetItem(1, new PyInt(offer.characterID));
                 }
                 if (offer.stateID < Mission::State::Accepted) {
@@ -385,6 +453,14 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                     break;
                 }
 
+                if (offer.typeID == Mission::Type::Mining
+                    && !MiningSite::Create(sEntityList.FindOrBootSystem(offer.dungeonSolarSystemID), offer)) {
+                    call.client->SendErrorMsg("Unable to create the mining site in this solar system. The mission was not accepted.");
+                    agentSays->SetItem(0, new PyString("I cannot find you a place to mine right now. Please try again."));
+                    agentSays->SetItem(1, PyStatic.NewNone());
+                    break;
+                }
+
                 offer.stateID = Mission::State::Accepted;
                 offer.dateAccepted = GetFileTimeNow();
                 // The synthetic Blockade test mission is Level 0, so the normal
@@ -395,9 +471,11 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                         ? Mission::kBlockadeSecurityTestDurationMinutes
                         : ((offer.missionID == Mission::kEliteSecurityMissionID)
                             ? Mission::kEliteSecurityDurationMinutes
-                            : (30 * m_agent->GetLevel()));
+                            : (offer.typeID == Mission::Type::Mining
+                                ? Mission::kMiningDurationMinutes
+                                : (30 * m_agent->GetLevel())));
                 offer.expiryTime = GetFileTimeNow() + (missionDurationMinutes * EvE::Time::Minute);
-                if (offer.typeID != Mission::Type::Encounter && offer.courierTypeID) {
+                if (Mission::AgentSuppliesCargo(offer)) {
                     sItemFactory.SetUsingClient(call.client);
                     ItemData data(offer.courierTypeID, pchar->itemID(), locTemp, flagNone, offer.courierAmount);
                     InventoryItemRef iRef = sItemFactory.SpawnItem(data);
@@ -423,6 +501,12 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                 if (offer.typeID == Mission::Type::Encounter && !call.client->IsMissionComplete(offer)) {
                     call.client->SendErrorMsg("The encounter objectives have not been completed.");
                     agentSays->SetItem(0, new PyString("Destroy all of the required hostile ships before claiming this reward."));
+                    agentSays->SetItem(1, PyStatic.NewNone());
+                    break;
+                }
+
+                if (offer.typeID == Mission::Type::Mining && !call.client->IsMissionComplete(offer)) {
+                    agentSays->SetItem(0, new PyString("You do not have all of it yet. Bring it to this station, in your hangar or in the ship you are flying."));
                     agentSays->SetItem(1, PyStatic.NewNone());
                     break;
                 }
@@ -456,6 +540,7 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
 
                 if (offer.typeID == Mission::Type::Encounter)
                     call.client->RemoveEncounterMissionSite(offer);
+                MiningSite::Remove(offer);
 
                 m_agent->UpdateStandings(call.client, Standings::MissionCompleted, offer.important);
                 // Keep completed missions in history rather than the active index.
@@ -505,10 +590,11 @@ PyResult AgentBound::DoAction(PyCallArgs &call, std::optional <PyInt*> actionID)
                     break;
                 }
                 missionQuit = true;
-                if (offer.typeID != Mission::Type::Encounter && offer.courierTypeID)
+                if (Mission::AgentSuppliesCargo(offer))
                     call.client->RemoveMissionItem(offer.courierTypeID, offer.courierAmount);
                 if (offer.typeID == Mission::Type::Encounter)
                     call.client->RemoveEncounterMissionSite(offer);
+                MiningSite::Remove(offer);
                 m_agent->DeleteOffer(pchar->itemID());
                 m_agent->SendMissionUpdate(call.client, "quit");
                 agentSays->SetItem(0, new PyInt(m_agent->GetDeclineRsp(pchar->itemID())));
@@ -624,20 +710,15 @@ PyResult AgentBound::GetMissionBriefingInfo(PyCallArgs &call) {
             keywords->SetItemString("rewardTypeID", new PyInt(offer.rewardItemID));
             keywords->SetItemString("rewardQuantity", new PyInt(offer.rewardItemQty));
         }
-        keywords->SetItemString("dungeonLocationID", new PyInt(offer.dungeonLocationID));
+        keywords->SetItemString("dungeonLocationID", new PyInt(DungeonLocationID(offer)));
         keywords->SetItemString("dungeonSolarSystemID", new PyInt(offer.dungeonSolarSystemID));
     PyDict *briefingInfo = new PyDict();
         briefingInfo->SetItemString("ContentID", new PyInt(offer.characterID));
         briefingInfo->SetItemString("Mission Keywords", keywords);
-        if (Mission::IsSyntheticSecurityEncounter(offer.missionID)) {
-            // The synthetic mission has no localization message IDs. Returning
-            // integer zero makes the client render the literal "message 0".
-            briefingInfo->SetItemString("Mission Title ID", PyStatic.NewNone());
-            briefingInfo->SetItemString("Mission Briefing ID", PyStatic.NewNone());
-        } else {
-            briefingInfo->SetItemString("Mission Title ID", new PyInt(offer.missionID));
-            briefingInfo->SetItemString("Mission Briefing ID", new PyInt(offer.briefingID));
-        }
+        // The synthetic mission has no localization message IDs. Returning
+        // integer zero makes the client render the literal "message 0".
+        briefingInfo->SetItemString("Mission Title ID", MissionTitle(offer));
+        briefingInfo->SetItemString("Mission Briefing ID", MissionBriefing(offer));
         if (offer.missionID == Mission::kEliteSecurityMissionID) {
             briefingInfo->SetItemString("Mission Title",
                 new PyString("DED & Officer Expedition"));
@@ -725,7 +806,7 @@ PyResult AgentBound::GetMissionKeywords(PyCallArgs &call, PyInt* contentID) {
         keywords->SetItemString("rewardTypeID", new PyInt(offer.rewardItemID));
         keywords->SetItemString("rewardQuantity", new PyInt(offer.rewardItemQty));
     }
-    keywords->SetItemString("dungeonLocationID", new PyInt(offer.dungeonLocationID));
+    keywords->SetItemString("dungeonLocationID", new PyInt(DungeonLocationID(offer)));
     keywords->SetItemString("dungeonSolarSystemID", new PyInt(offer.dungeonSolarSystemID));
 
     if (is_log_enabled(AGENT__RSP_DUMP)) {
@@ -816,13 +897,8 @@ PyResult AgentBound::GetMissionJournalInfo(PyCallArgs &call, std::optional <PyIn
 
     PyDict* journalInfo = new PyDict();
     journalInfo->SetItemString("contentID", new PyInt(offer.characterID));
-    if (Mission::IsSyntheticSecurityEncounter(offer.missionID)) {
-        journalInfo->SetItemString("missionNameID", PyStatic.NewNone());
-        journalInfo->SetItemString("briefingTextID", PyStatic.NewNone());
-    } else {
-        journalInfo->SetItemString("missionNameID", new PyInt(offer.missionID));
-        journalInfo->SetItemString("briefingTextID", new PyInt(offer.briefingID));
-    }
+    journalInfo->SetItemString("missionNameID", MissionTitle(offer));
+    journalInfo->SetItemString("briefingTextID", MissionBriefing(offer));
     journalInfo->SetItemString("missionState", new PyInt(offer.stateID));
     journalInfo->SetItemString("expirationTime", new PyLong(offer.expiryTime) );
     journalInfo->SetItemString("objectives", GetMissionObjectiveInfo(call.client, offer));
@@ -846,9 +922,7 @@ PyResult AgentBound::GetMissionJournalInfo(PyCallArgs &call, std::optional <PyIn
 PyDict* AgentBound::GetMissionObjectiveInfo(Client* pClient, MissionOffer& offer)
 {
     PyDict* objectiveData = new PyDict();
-    objectiveData->SetItemString("missionTitleID",
-        Mission::IsSyntheticSecurityEncounter(offer.missionID)
-            ? PyStatic.NewNone() : new PyInt(offer.missionID));
+    objectiveData->SetItemString("missionTitleID", MissionTitle(offer));
     if (offer.missionID == Mission::kEliteSecurityMissionID) {
         objectiveData->SetItemString("missionTitle",
             new PyString("DED & Officer Expedition"));
@@ -1015,6 +1089,8 @@ PyDict* AgentBound::GetMissionObjectiveInfo(Client* pClient, MissionOffer& offer
         dunData->SetItemString("shipRestrictions", new PyInt(0));   // 0=normal 1=special with link to *something else*
         dunData->SetItemString("location", m_agent->GetLocationWrap());
     */
+    if (PyDict* site = MissionSite(offer))
+        dunList->AddItem(site);
     objectiveData->SetItemString("dungeons", dunList);
     /* dunData data....
      * dungeonID
@@ -1228,14 +1304,12 @@ PyResult AgentBound::GotoLocation(PyCallArgs &call, PyString* locationType, PyIn
     call.Dump(AGENT__DUMP);
 
     // The client sends None for referringAgentID from the mission bookmark.
-    // Resolve the active encounter target here: this is the RPC used by the
+    // Resolve the active mission's site here: this is the RPC used by the
     // journal's "Warp to Location" context-menu action.
     MissionOffer offer = MissionOffer();
     if (!m_agent->HasMission(call.client->GetCharacterID(), offer)
-        || offer.stateID != Mission::State::Accepted
-        || offer.typeID != Mission::Type::Encounter
-        || offer.destinationID == 0
-        || offer.destinationSystemID != call.client->GetSystemID()) {
+        || Mission::SiteBeaconID(offer) == 0
+        || Mission::SiteSystemID(offer) != call.client->GetSystemID()) {
         call.client->SendErrorMsg("The mission site is not available in this solar system.");
         return PyStatic.NewNone();
     }
@@ -1246,7 +1320,7 @@ PyResult AgentBound::GotoLocation(PyCallArgs &call, PyString* locationType, PyIn
         return PyStatic.NewNone();
     }
 
-    SystemEntity* pTarget = pShip->SystemMgr()->GetSE(offer.destinationID);
+    SystemEntity* pTarget = pShip->SystemMgr()->GetSE(Mission::SiteBeaconID(offer));
     if (pTarget == nullptr) {
         call.client->SendErrorMsg("The mission site beacon could not be found. Please contact an administrator.");
         return PyStatic.NewNone();
@@ -1256,19 +1330,18 @@ PyResult AgentBound::GotoLocation(PyCallArgs &call, PyString* locationType, PyIn
     return PyStatic.NewNone();
 }
 
-PyResult AgentBound::WarpToLocation(PyCallArgs &call, PyString* locationType, PyInt* locationNumber, PyFloat* warpRange, PyBool* fleet, PyInt* referringAgentID) {
+PyResult AgentBound::WarpToLocation(PyCallArgs &call, PyString* locationType, PyInt* locationNumber, PyRep* warpRange, PyRep* fleet, PyRep* referringAgentID) {
     // Mission journal bookmarks call this agent-bound RPC rather than the
-    // ordinary item warp command. Resolve the active encounter's destination
-    // beacon and warp directly to its live system entity.
+    // ordinary item warp command. Resolve the active mission's site beacon
+    // and warp directly to its live system entity.
+    // The client sends None for referringAgentID, and the range as an integer or a float.
     _log(AGENT__DUMP, "AgentBound::Handle_WarpToLocation() - size=%lli", call.tuple->size());
     call.Dump(AGENT__DUMP);
 
     MissionOffer offer = MissionOffer();
     if (!m_agent->HasMission(call.client->GetCharacterID(), offer)
-        || offer.stateID != Mission::State::Accepted
-        || offer.typeID != Mission::Type::Encounter
-        || offer.destinationID == 0
-        || offer.destinationSystemID != call.client->GetSystemID()) {
+        || Mission::SiteBeaconID(offer) == 0
+        || Mission::SiteSystemID(offer) != call.client->GetSystemID()) {
         call.client->SendErrorMsg("The mission site is not available in this solar system.");
         return PyStatic.NewNone();
     }
@@ -1279,14 +1352,13 @@ PyResult AgentBound::WarpToLocation(PyCallArgs &call, PyString* locationType, Py
         return PyStatic.NewNone();
     }
 
-    SystemEntity* pTarget = pShip->SystemMgr()->GetSE(offer.destinationID);
+    SystemEntity* pTarget = pShip->SystemMgr()->GetSE(Mission::SiteBeaconID(offer));
     if (pTarget == nullptr) {
         call.client->SendErrorMsg("The mission site beacon could not be found. Please contact an administrator.");
         return PyStatic.NewNone();
     }
 
-    const int32 distance = (warpRange != nullptr
-        ? static_cast<int32>(warpRange->value()) : 0);
+    const int32 distance = static_cast<int32>(PyRep::FloatValue(warpRange));
     pShip->DestinyMgr()->WarpTo(pTarget->GetPosition(), distance);
     return PyStatic.NewNone();
 }

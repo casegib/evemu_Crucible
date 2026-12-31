@@ -40,6 +40,13 @@ public:
     void                LoadAgentOffers(const uint32 agentID, std::map<uint32, MissionOffer>& data);
     void                CreateMissionOffer(uint8 typeID, uint8 level, uint8 raceID, bool important, MissionOffer& data, uint32 characterID=0, bool securityAgent=false);
     bool                GetMissionData(uint16 missionID, MissionData& data) const;
+    bool                HasMiningMission(uint8 level, uint8 raceID, bool important) const;
+    bool                GetMiningData(uint16 missionID, CourierData& data) const;
+    // accepted and unexpired mining missions with their site in this solar system
+    void                GetMiningOffers(uint32 systemID, std::vector<MissionOffer>& data) const;
+
+    // journal entry the client uses to warp to a mission's site.  the offer must have its site set.
+    static PyObject*    MakeSiteBookmark(const MissionOffer& offer, const GPoint& position);
 
     std::string         GetTypeName(uint8 typeID);
     std::string         GetTypeLabel(uint8 typeID);
