@@ -29,6 +29,9 @@
 #include "../../eve-common/EVE_Station.h"
 
 
+#include <algorithm>
+#include <set>
+
 #include "EVEServerConfig.h"
 #include "StaticDataMgr.h"
 #include "inventory/InventoryBound.h"
@@ -71,6 +74,25 @@ int32 ReadInventoryTransferID(PyRep* value)
         throw CustomError("The inventory transfer contains an out-of-range item or container ID.");
     return static_cast<int32>(id);
 }
+
+// Collects every number in a list, tuple or Python set. A set arrives as an
+// object whose header holds the list of its members.
+void ReadItemIDs(PyRep* value, std::set<int32>& into)
+{
+    if (value->IsInt() || value->IsLong()) {
+        into.insert(ReadInventoryTransferID(value));
+    } else if (value->IsList()) {
+        for (PyRep* cur : value->AsList()->items)
+            ReadItemIDs(cur, into);
+    } else if (value->IsTuple()) {
+        for (PyRep* cur : value->AsTuple()->items)
+            ReadItemIDs(cur, into);
+    } else if (value->IsObjectEx()) {
+        ReadItemIDs(value->AsObjectEx()->header(), into);
+        for (PyRep* cur : value->AsObjectEx()->list().items)
+            ReadItemIDs(cur, into);
+    }
+}
 }
 
 InventoryBound::InventoryBound(EVEServiceManager &mgr, BoundServiceParent<InventoryBound>& parent, InventoryItemRef item, EVEItemFlags flag, uint32 ownerID, bool passive) :
@@ -92,6 +114,7 @@ InventoryBound::InventoryBound(EVEServiceManager &mgr, BoundServiceParent<Invent
     EVEBoundObject::Add("StackAll", &InventoryBound::StackAll);
     EVEBoundObject::Add("StripFitting", &InventoryBound::StripFitting);
     EVEBoundObject::Add("DestroyFitting", &InventoryBound::DestroyFitting);
+    EVEBoundObject::Add("FitFitting", &InventoryBound::FitFitting);
     EVEBoundObject::Add("ImportExportWithPlanet", &InventoryBound::ImportExportWithPlanet);
     EVEBoundObject::Add("CreateBookmarkVouchers", &InventoryBound::CreateBookmarkVouchers);
     EVEBoundObject::Add("ListDroneBay", &InventoryBound::ListDroneBay);
@@ -120,6 +143,146 @@ PyResult InventoryBound::DestroyFitting(PyCallArgs &call, PyInt* itemID) {
     call.client->GetShip()->RemoveRig(sItemFactory.GetItemRef(itemID->value()));
 
     return nullptr;
+}
+
+PyResult InventoryBound::FitFitting(PyCallArgs &call, PyRep* shipID, PyRep* itemsToFit, PyRep* itemLocationID, PyDict* modulesByFlag, PyDict* dronesByType)
+{
+    /* Fits a saved fitting with items from the hangar.
+     *   client/script/environment/fittingsvc.py LoadFitting:
+     *     itemsToFit    = defaultdict(set)  typeID: itemIDs found in the hangar
+     *     modulesByFlag = {flag: typeID}
+     *     dronesByType  = {typeID: quantity}
+     * The client iterates over the result, which has to be a list even if it is empty.
+     * It holds a (typeID, quantity) for everything that was not fitted.
+     */
+    _log(INV__MESSAGE, "Calling InventoryBound::FitFitting() for %s(%u)", m_self->name(), m_itemID);
+    call.Dump(INV__DUMP);
+
+    Client* pClient = call.client;
+    const uint32 stationID = pClient->GetStationID();
+    if (!pClient->IsDocked() || stationID == 0)
+        throw CustomError("You can only load a fitting while docked.");
+    if (m_self->GetShipItem() == nullptr || m_itemID != pClient->GetShipID() || pClient->GetShip().get() == nullptr)
+        throw CustomError("You can only load a fitting onto your active ship.");
+
+    RefreshOwnedShipInventory(pClient);
+
+    std::set<int32> itemIDs;
+    const PyDict* itemsByType = nullptr;
+    if (itemsToFit->IsObjectEx())
+        itemsByType = &itemsToFit->AsObjectEx()->dict();
+    else if (itemsToFit->IsDict())
+        itemsByType = itemsToFit->AsDict();
+    else
+        throw CustomError("The items of the fitting could not be read.");
+    for (const auto& cur : *itemsByType)
+        ReadItemIDs(cur.second, itemIDs);
+
+    std::multimap<uint32, InventoryItemRef> available;
+    for (int32 itemID : itemIDs) {
+        InventoryItemRef iRef = sItemFactory.GetItemRef(itemID);
+        if (iRef.get() != nullptr)
+            available.emplace(iRef->typeID(), iRef);
+    }
+
+    // Items leave the hangar while this runs, so look again for every use.
+    auto findItem = [&](uint32 typeID) -> InventoryItemRef {
+        auto range = available.equal_range(typeID);
+        for (auto itr = range.first; itr != range.second; ++itr) {
+            const InventoryItemRef& iRef = itr->second;
+            if (iRef->locationID() == stationID && iRef->flag() == flagHangar
+                && iRef->ownerID() == pClient->GetCharacterID() && iRef->quantity() > 0)
+                return iRef;
+        }
+        return InventoryItemRef(nullptr);
+    };
+
+    ShipItem* pShip = pClient->GetShip().get();
+    std::map<uint32, int32> failed;
+
+    // Checks first, because MoveItems() splits a stack before it checks.
+    auto moveToShip = [&](InventoryItemRef iRef, EVEItemFlags flag, int32 quantity) -> bool {
+        try {
+            pShip->VerifyHoldType(flag, iRef, pClient);
+            if (IsModuleSlot(flag))
+                pShip->TryModuleLimitChecks(flag, iRef);
+            std::vector<int32> items(1, iRef->itemID());
+            PyRep* result = MoveItems(pClient, items, flag, quantity, false, 0.0f);
+            PySafeDecRef(result);
+            return true;
+        } catch (const PyException&) {
+            _log(INV__WARNING, "IB::FitFitting() - %s(%u) could not be moved to %s of ship %u.",
+                 iRef->name(), iRef->itemID(), sDataMgr.GetFlagName(flag), m_itemID);
+            return false;
+        }
+    };
+
+    // Subsystems come first, because they add slots.
+    std::vector<std::pair<EVEItemFlags, uint32>> modules;
+    for (const auto& cur : *modulesByFlag) {
+        const EVEItemFlags flag = static_cast<EVEItemFlags>(PyRep::IntegerValueU32(cur.first));
+        const uint32 typeID = PyRep::IntegerValueU32(cur.second);
+        if (IsModuleSlot(flag))
+            modules.emplace_back(flag, typeID);
+        else
+            ++failed[typeID];
+    }
+    std::sort(modules.begin(), modules.end(), [](const auto& a, const auto& b) {
+        const bool subA = IsSubSystem(a.first), subB = IsSubSystem(b.first);
+        return (subA != subB) ? subA : (a.first < b.first);
+    });
+
+    // Clear the slots that are getting another module. This is a pass of its
+    // own, so that the old modules free their turret and launcher hardpoints.
+    // Rigs would be destroyed, so they stay and the new rig is not fitted.
+    for (const auto& cur : modules) {
+        if (!IsFittingSlot(cur.first))
+            continue;
+        InventoryItemRef oldRef = pShip->GetModuleRef(cur.first);
+        if (oldRef.get() != nullptr && oldRef->typeID() != cur.second && findItem(cur.second).get() != nullptr)
+            oldRef->Move(stationID, flagHangar, true);
+    }
+
+    for (const auto& cur : modules) {
+        InventoryItemRef fitted = pShip->GetModuleRef(cur.first);
+        if (fitted.get() == nullptr) {
+            InventoryItemRef iRef = findItem(cur.second);
+            if (iRef.get() != nullptr && moveToShip(iRef, cur.first, 1))
+                fitted = pShip->GetModuleRef(cur.first);
+        }
+        if (fitted.get() == nullptr || fitted->typeID() != cur.second)
+            ++failed[cur.second];
+    }
+
+    std::vector<InventoryItemRef> inBay;
+    pInventory->GetItemsByFlag(flagDroneBay, inBay);
+    for (const auto& cur : *dronesByType) {
+        const uint32 typeID = PyRep::IntegerValueU32(cur.first);
+        int32 needed = static_cast<int32>(PyRep::IntegerValue(cur.second));
+        // The client does not look into the drone bay, so count what is already there.
+        for (const auto& drone : inBay)
+            if (drone->typeID() == typeID)
+                needed -= drone->quantity();
+        while (needed > 0) {
+            InventoryItemRef iRef = findItem(typeID);
+            if (iRef.get() == nullptr)
+                break;
+            const float volume = iRef->GetAttribute(AttrVolume).get_float();
+            int32 quantity = std::min(needed, static_cast<int32>(iRef->quantity()));
+            if (volume > 0.0f)
+                quantity = std::min(quantity, static_cast<int32>(pInventory->GetRemainingCapacity(flagDroneBay) / volume));
+            if (quantity < 1 || !moveToShip(iRef, flagDroneBay, quantity))
+                break;
+            needed -= quantity;
+        }
+        if (needed > 0)
+            failed[typeID] += needed;
+    }
+
+    PyList* result = new PyList();
+    for (const auto& cur : failed)
+        result->AddItem(new_tuple(new PyInt(cur.first), new PyInt(cur.second)));
+    return result;
 }
 
 PyResult InventoryBound::StackAll(PyCallArgs &call, std::optional <PyInt*> flag) {
