@@ -175,10 +175,25 @@ void StandingDB::SaveStandingChanges(uint32 fromID, uint32 toID, uint16 eventTyp
 {
     /* eventTypeID,eventDateTime,fromID,toID,modification,originalFromID,originalToID,int_1,int_2,int_3,msg */
     DBerror err;
+    // the names of some agents and characters have an apostrophe
+    std::string text;
+    sDatabase.DoEscapeString(text, msg);
     sDatabase.RunQuery(err,
                        "INSERT INTO repStandingChanges (eventTypeID, eventDateTime, fromID, toID, modification, msg)"
                        " VALUES (%u, %f, %u, %u, %f, '%s' )",
-                       eventType, GetFileTimeNow(), fromID, toID, amount, msg.c_str());
+                       eventType, GetFileTimeNow(), fromID, toID, amount, text.c_str());
+}
+
+double StandingDB::GetLastChangeTime(uint32 fromID, uint32 toID, uint16 eventType)
+{
+    DBQueryResult res;
+    DBResultRow row;
+    if (sDatabase.RunQuery(res,
+            "SELECT MAX(eventDateTime) FROM repStandingChanges WHERE fromID=%u AND toID=%u AND eventTypeID=%u",
+            fromID, toID, eventType)
+        && res.GetRow(row) && !row.IsNull(0))
+        return row.GetDouble(0);
+    return 0.0;
 }
 
 PyRep *StandingDB::GetStandingCompositions(uint32 fromID, uint32 toID)

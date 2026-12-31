@@ -759,7 +759,10 @@ PyResult AgentBound::GetMissionBriefingInfo(PyCallArgs &call) {
                 briefingInfo->SetItemString("Mission Image", sMissionDataMgr.GetKillRes()); break;
         }
         // decline time OR expiration time.  if not decline then expiration
-        briefingInfo->SetItemString("Decline Time", PyStatic.NewNone());   // -1 is generic decline msg
+        // The client warns about the loss of standing when an offer is declined.
+        // -1 is the general warning, for when the next one is free.
+        const int64 declineTime = m_agent->GetDeclineTimeRemaining(offer.characterID);
+        briefingInfo->SetItemString("Decline Time", new PyLong(declineTime > 0 ? declineTime : -1));
         briefingInfo->SetItemString("Expiration Time", new PyLong(offer.expiryTime) );
 
     if (is_log_enabled(AGENT__RSP_DUMP)) {

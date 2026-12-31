@@ -63,6 +63,8 @@ public:
 
     // standing/quality/level/reward methods...
     void UpdateStandings(Client* pClient, uint8 eventID, bool important=false);
+    // time until this character can decline an offer again without losing standing, or 0
+    int64 GetDeclineTimeRemaining(uint32 charID);
 
 protected:
     std::string GetMinReqStanding(uint8 level);

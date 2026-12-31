@@ -59,6 +59,8 @@ public:
 
     static void SetStanding(uint32 fromID, uint32 toID, float standing);
     static void UpdateStanding(uint32 fromID, uint32 toID, float standing);
+    // time of the latest change of this kind, or 0
+    static double GetLastChangeTime(uint32 fromID, uint32 toID, uint16 eventType);
     static void SaveStandingChanges(uint32 fromID, uint32 toID, uint16 eventType, float amount, std::string msg);
 
     static PyRep* GetMyStandings(uint32 charID);
