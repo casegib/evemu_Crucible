@@ -556,15 +556,17 @@ void MissionDataMgr::GetMiningOffers(uint32 systemID, std::vector<MissionOffer>&
 
 PyObject* MissionDataMgr::MakeSiteBookmark(const MissionOffer& offer, const GPoint& position)
 {
-    // The mission journal reads its warp destinations from these bookmarks.
+    // The client lists these in the menu of the solar system. It offers a warp
+    // when a bookmark is for the solar system itself with a point in it, because
+    // it doesn't know of a beacon that isn't near the ship. The client asks the
+    // agent for an entry point unless this is a "dungeon".
     const uint32 systemID = Mission::SiteSystemID(offer);
     PyDict* bookmark = new PyDict();
-        bookmark->SetItemString("itemID", new PyInt(offer.typeID == Mission::Type::Mining
-            ? offer.dungeonLocationID : offer.destinationID));
-        bookmark->SetItemString("typeID", new PyInt(EVEDB::invTypes::CosmicAnomaly));
+        bookmark->SetItemString("itemID", new PyInt(systemID));
+        bookmark->SetItemString("typeID", new PyInt(EVEDB::invTypes::SolarSystem));
         bookmark->SetItemString("agentID", new PyInt(offer.agentID));
         bookmark->SetItemString("hint", new PyString("Mission Site - " + offer.name));
-        bookmark->SetItemString("locationType", new PyString("objective.target"));
+        bookmark->SetItemString("locationType", new PyString("dungeon"));
         bookmark->SetItemString("memo", new PyString(""));
         bookmark->SetItemString("created", new PyLong(offer.dateAccepted > 0 ? offer.dateAccepted : GetFileTimeNow()));
         bookmark->SetItemString("locationNumber", new PyInt(0));

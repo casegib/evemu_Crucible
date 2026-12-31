@@ -116,6 +116,43 @@ uint32 DungeonLocationID(const MissionOffer& offer)
     return offer.typeID == Mission::Type::Mining ? offer.dungeonSolarSystemID : offer.dungeonLocationID;
 }
 
+// The site in space, as the client lists it with the objectives. With the
+// coordinates the client's menu of the location has a warp to the site.
+PyDict* MissionSite(const MissionOffer& offer)
+{
+    const uint32 systemID = Mission::SiteSystemID(offer);
+    if ((offer.typeID != Mission::Type::Mining && Mission::SiteBeaconID(offer) == 0) || !IsSolarSystemID(systemID))
+        return nullptr;
+
+    PyDict* location = new PyDict();
+        location->SetItemString("typeID", new PyInt(EVEDB::invTypes::SolarSystem));
+        location->SetItemString("locationID", new PyInt(systemID));
+        location->SetItemString("solarsystemID", new PyInt(systemID));
+        location->SetItemString("locationType", new PyString("dungeon"));
+        location->SetItemString("agentID", new PyInt(offer.agentID));
+    // no need to load a solar system for this, because the warp is only for a ship that is in it
+    if (Mission::SiteBeaconID(offer) != 0 && sEntityList.IsSystemLoaded(systemID)) {
+        SystemManager* pSystem = sEntityList.FindOrBootSystem(systemID);
+        SystemEntity* pBeacon = (pSystem != nullptr ? pSystem->GetSE(Mission::SiteBeaconID(offer)) : nullptr);
+        if (pBeacon != nullptr) {
+            const GPoint& position = pBeacon->GetPosition();
+            PyTuple* coords = new PyTuple(3);
+                coords->SetItem(0, new PyFloat(position.x));
+                coords->SetItem(1, new PyFloat(position.y));
+                coords->SetItem(2, new PyFloat(position.z));
+            location->SetItemString("coords", coords);
+        }
+    }
+
+    // the client shows a completionStatus only for a site that is over
+    PyDict* site = new PyDict();
+        site->SetItemString("dungeonID", new PyInt(offer.missionID));
+        site->SetItemString("optional", new PyBool(false));
+        site->SetItemString("objectiveCompleted", PyStatic.NewNone());
+        site->SetItemString("location", location);
+    return site;
+}
+
 } // namespace
 
 AgentBound::AgentBound(EVEServiceManager& mgr, AgentMgrService& parent, Agent *agt) :
@@ -1052,6 +1089,8 @@ PyDict* AgentBound::GetMissionObjectiveInfo(Client* pClient, MissionOffer& offer
         dunData->SetItemString("shipRestrictions", new PyInt(0));   // 0=normal 1=special with link to *something else*
         dunData->SetItemString("location", m_agent->GetLocationWrap());
     */
+    if (PyDict* site = MissionSite(offer))
+        dunList->AddItem(site);
     objectiveData->SetItemString("dungeons", dunList);
     /* dunData data....
      * dungeonID
