@@ -39,6 +39,7 @@ protected:
     PyResult GetItem(PyCallArgs& call);
     PyResult StripFitting(PyCallArgs& call);
     PyResult DestroyFitting(PyCallArgs& call, PyInt* itemID);
+    PyResult FitFitting(PyCallArgs& call, PyRep* shipID, PyRep* itemsToFit, PyRep* itemLocationID, PyDict* modulesByFlag, PyDict* dronesByType);
     PyResult StackAll(PyCallArgs& call, std::optional <PyInt*> flag);
     PyResult ImportExportWithPlanet(PyCallArgs& call, PyInt* spaceportPinID, PyDict* importData, PyDict* exportData, PyFloat* taxRate);
     PyResult RemoveChargeToHangar(PyCallArgs& call, PyTuple* chargeInfo, std::optional<PyRep*> quantity);
