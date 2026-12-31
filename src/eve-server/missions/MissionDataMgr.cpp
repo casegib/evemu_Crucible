@@ -14,6 +14,7 @@
 #include "agents/Agent.h"
 #include "agents/AgentMgrService.h"
 #include "database/EVEDBUtils.h"
+#include "missions/MiningSite.h"
 #include "missions/MissionDataMgr.h"
 #include "inventory/ItemFactory.h"
 #include <algorithm>
@@ -84,8 +85,10 @@ void MissionDataMgr::Process()
         if (offer.stateID == Mission::State::Accepted) {
             if (pAgent != nullptr)
                 pAgent->SendMissionUpdate(pClient, "failed");
+            if (offer.typeID == Mission::Type::Mining)
+                MiningSite::Remove(offer);
             offer.stateID = Mission::State::Failed;
-            if (offer.typeID != Mission::Type::Encounter && offer.courierTypeID != 0) {
+            if (Mission::AgentSuppliesCargo(offer)) {
                 if (pClient != nullptr)
                     pClient->RemoveMissionItem(offer.courierTypeID, offer.courierAmount);
                 else
@@ -179,7 +182,7 @@ void MissionDataMgr::Populate()
     start = GetTimeMSeconds();
     MissionDB::LoadMiningData(*res);
     while (res->GetRow(row)) {
-        //SELECT id, briefingID, name, level, typeID, important, storyline, itemTypeID, itemQty, rewardISK, rewardItemID, rewardItemQty, bonusISK, bonusTime, sysRange, raceID FROM qstMining
+        //SELECT id, briefingID, name, level, typeID, important, storyline, itemTypeID, itemQty, rewardISK, rewardItemID, rewardItemQty, bonusISK, bonusTime, sysRange, raceID, rocks, briefing FROM qstMining
         CourierData data = CourierData();
         data.missionID     = row.GetInt(0);
         data.briefingID    = row.GetInt(1);
@@ -198,6 +201,8 @@ void MissionDataMgr::Populate()
         data.bonusTime     = row.GetInt(14);
         data.range         = row.GetInt(15);
         data.raceID        = row.GetInt(16);
+        data.rocks         = row.GetInt(17);
+        data.briefing      = row.GetText(18);
         if (data.important) {
             m_miningImp.emplace(row.GetInt(3), data);
         } else {
@@ -362,28 +367,8 @@ void MissionDataMgr::Populate()
         // bookmark payload, so this also restores journal warp access after
         // a server restart.
         offer.bookmarks = new PyList();
-        if (offer.typeID == Mission::Type::Encounter
-            && offer.stateID == Mission::State::Accepted
-            && offer.destinationID != 0
-            && offer.destinationSystemID != 0) {
-            PyDict* bookmarkData = new PyDict();
-            bookmarkData->SetItemString("itemID", new PyInt(offer.destinationID));
-            bookmarkData->SetItemString("typeID", new PyInt(offer.destinationTypeID));
-            bookmarkData->SetItemString("agentID", new PyInt(offer.agentID));
-            bookmarkData->SetItemString("hint", new PyString("Mission Site - " + offer.name));
-            bookmarkData->SetItemString("locationType", new PyString("objective.target"));
-            bookmarkData->SetItemString("memo", new PyString(""));
-            bookmarkData->SetItemString("created", new PyLong(offer.dateAccepted));
-            bookmarkData->SetItemString("locationNumber", new PyInt(0));
-            bookmarkData->SetItemString("flag", PyStatic.NewNone());
-            bookmarkData->SetItemString("locationID", new PyInt(offer.destinationSystemID));
-            bookmarkData->SetItemString("ownerID", new PyInt(offer.destinationOwnerID));
-            bookmarkData->SetItemString("x", new PyFloat(0.0));
-            bookmarkData->SetItemString("y", new PyFloat(0.0));
-            bookmarkData->SetItemString("z", new PyFloat(0.0));
-            bookmarkData->SetItemString("solarsystemID", new PyInt(offer.destinationSystemID));
-            offer.bookmarks->AddItem(new PyObject("util.KeyVal", bookmarkData));
-        }
+        if (Mission::SiteBeaconID(offer) != 0 && Mission::SiteSystemID(offer) != 0)
+            offer.bookmarks->AddItem(MakeSiteBookmark(offer, NULL_ORIGIN));
         m_offers.emplace(row.GetInt(2), offer);
         m_aoffers.emplace(row.GetInt(1), offer);    // do we really want dupe data here?  yes.  need offer by char and by agent
     }
@@ -538,6 +523,61 @@ bool MissionDataMgr::GetMissionData(uint16 missionID, MissionData& data) const
     return false;
 }
 
+bool MissionDataMgr::HasMiningMission(uint8 level, uint8 raceID, bool important) const
+{
+    auto itr = (important ? m_miningImp : m_mining).equal_range(level);
+    for (auto it = itr.first; it != itr.second; ++it)
+        if (it->second.raceID == 0 || (it->second.raceID & raceID) != 0)
+            return true;
+    return false;
+}
+
+bool MissionDataMgr::GetMiningData(uint16 missionID, CourierData& data) const
+{
+    for (const auto* missions : { &m_mining, &m_miningImp })
+        for (const auto& entry : *missions)
+            if (entry.second.missionID == missionID) {
+                data = entry.second;
+                return true;
+            }
+    return false;
+}
+
+void MissionDataMgr::GetMiningOffers(uint32 systemID, std::vector<MissionOffer>& data) const
+{
+    const double now = GetFileTimeNow();
+    for (const auto& entry : m_offers)
+        if (entry.second.typeID == Mission::Type::Mining
+            && entry.second.stateID == Mission::State::Accepted
+            && entry.second.dungeonSolarSystemID == systemID
+            && entry.second.expiryTime > now)
+            data.push_back(entry.second);
+}
+
+PyObject* MissionDataMgr::MakeSiteBookmark(const MissionOffer& offer, const GPoint& position)
+{
+    // The mission journal reads its warp destinations from these bookmarks.
+    const uint32 systemID = Mission::SiteSystemID(offer);
+    PyDict* bookmark = new PyDict();
+        bookmark->SetItemString("itemID", new PyInt(offer.typeID == Mission::Type::Mining
+            ? offer.dungeonLocationID : offer.destinationID));
+        bookmark->SetItemString("typeID", new PyInt(EVEDB::invTypes::CosmicAnomaly));
+        bookmark->SetItemString("agentID", new PyInt(offer.agentID));
+        bookmark->SetItemString("hint", new PyString("Mission Site - " + offer.name));
+        bookmark->SetItemString("locationType", new PyString("objective.target"));
+        bookmark->SetItemString("memo", new PyString(""));
+        bookmark->SetItemString("created", new PyLong(offer.dateAccepted > 0 ? offer.dateAccepted : GetFileTimeNow()));
+        bookmark->SetItemString("locationNumber", new PyInt(0));
+        bookmark->SetItemString("flag", PyStatic.NewNone());
+        bookmark->SetItemString("locationID", new PyInt(systemID));
+        bookmark->SetItemString("ownerID", new PyInt(offer.characterID));
+        bookmark->SetItemString("x", new PyFloat(position.x));
+        bookmark->SetItemString("y", new PyFloat(position.y));
+        bookmark->SetItemString("z", new PyFloat(position.z));
+        bookmark->SetItemString("solarsystemID", new PyInt(systemID));
+    return new PyObject("util.KeyVal", bookmark);
+}
+
 void MissionDataMgr::CreateMissionOffer(uint8 typeID, uint8 level, uint8 raceID, bool important, MissionOffer& data, uint32 characterID, bool securityAgent)
 {
     // variable mission data based on agent, init to 0 here.
@@ -609,23 +649,17 @@ void MissionDataMgr::CreateMissionOffer(uint8 typeID, uint8 level, uint8 raceID,
             data.range              = cData.range;
         } break;
         case Mission::Type::Mining: {
-            CourierData cData = CourierData();
             std::vector<CourierData> cVec;
-            if (important) {
-                auto itr = m_miningImp.equal_range(level);
-                for (auto it = itr.first; it != itr.second; ++it)
+            auto itr = (important ? m_miningImp : m_mining).equal_range(level);
+            for (auto it = itr.first; it != itr.second; ++it)
+                if (it->second.raceID == 0 || (it->second.raceID & raceID) != 0)
                     cVec.push_back(it->second);
-            } else {
-                auto itr = m_mining.equal_range(level);
-                for (auto it = itr.first; it != itr.second; ++it)
-                    cVec.push_back(it->second);
-            }
             if (cVec.empty()) {
                 _log(AGENT__WARNING, "No Mining mission templates available for level %u.", level);
                 data.typeID = 0;
                 return;
             }
-            cData = cVec[MakeRandomInt(0, static_cast<uint32>(cVec.size() - 1))];
+            const CourierData& cData = cVec[Mission::RandomCandidateIndex(cVec.size())];
 
             data.name               = cData.name;
             data.typeID             = cData.typeID;

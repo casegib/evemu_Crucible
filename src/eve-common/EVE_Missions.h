@@ -46,7 +46,7 @@ struct MissionOffer {
     uint16 rewardItemID;
     uint16 rewardItemQty;
     uint16 courierTypeID;
-    uint16 courierAmount;
+    uint32 courierAmount;
     uint16 destinationTypeID;
     uint32 offerID;
     uint32 agentID;
@@ -83,13 +83,15 @@ struct CourierData {
     uint16 bonusTime;
     uint16 missionID;
     uint16 itemTypeID;
-    uint16 itemQty;
+    uint32 itemQty;
     uint16 rewardItemID;
     uint16 rewardItemQty;
     uint32 briefingID;
     uint32 rewardISK;
     uint32 bonusISK;
     float itemVolume;
+    uint8 rocks;                // mining only: asteroids at the mission site
+    std::string briefing;       // mining only: these have no localized briefing message
     std::string name;
 };
 
@@ -192,6 +194,41 @@ namespace Mission {
             Anomic      = 11, //optional security missions that are given out by level 4 agents. They can always be declined without penalty. Anomic missions present a different and higher challenge compared to other security missions. You will encounter a small number of very powerful adversaries and you are restricted in ship size.
             Burner      = 12  //Miscellanous offers that can be completed in T1 frig/dessy, that have no bearing on corp/ally standings.  these are purely personal agent requests.  all agents have a chance to give these "courier" missions, which can be decliened without penalty.
         };
+    }
+
+    // Courier style missions hand the player the goods on acceptance and take
+    // them back when the mission is quit or expires. Mining goods are mined by
+    // the player, and Encounter uses the courier fields to count kills.
+    inline bool AgentSuppliesCargo(const MissionOffer& offer) {
+        return offer.typeID != Type::Encounter && offer.typeID != Type::Mining
+            && offer.courierTypeID != 0;
+    }
+
+    // Beacon and solar system of an accepted mission's site in space, or 0.
+    // An Encounter's destination is the site itself. A Mining mission's
+    // destination is the station of the agent, so its site is kept apart.
+    inline uint32 SiteBeaconID(const MissionOffer& offer) {
+        if (offer.stateID != State::Accepted)
+            return 0;
+        switch (offer.typeID) {
+            case Type::Encounter:   return offer.destinationID;
+            case Type::Mining:      return offer.dungeonLocationID;
+            default:                return 0;
+        }
+    }
+    inline uint32 SiteSystemID(const MissionOffer& offer) {
+        return offer.typeID == Type::Mining ? offer.dungeonSolarSystemID : offer.destinationSystemID;
+    }
+
+    // Real mining missions last a week.
+    constexpr uint32 kMiningDurationMinutes = 7 * 24 * 60;
+
+    // Units in each rock of a mining site. A site holds a quarter more than
+    // the agent asks for, so a little lost ore does not fail the mission.
+    inline uint32 MiningUnitsPerRock(uint32 required, uint8 rocks) {
+        const uint64_t total = (static_cast<uint64_t>(required) * 5 + 3) / 4;
+        const uint32 count = rocks == 0 ? 1 : rocks;
+        return static_cast<uint32>((total + count - 1) / count);
     }
 
 }

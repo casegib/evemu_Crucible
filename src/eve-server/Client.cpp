@@ -2013,57 +2013,48 @@ uint32 Client::GetLoyaltyPoints(uint32 corpID) {
     return 0;
 }
 
+void Client::GetMissionItems(uint16 typeID, std::vector<InventoryItemRef>& items) const
+{
+    std::vector<InventoryItemRef> found;
+    if (sDataMgr.IsStation(m_locationID))
+        sItemFactory.GetStationRef(m_locationID)->GetMyInventory()->GetItemsByFlag(flagHangar, found);
+    // ore and gas go straight into the specialized holds of ships which have them
+    for (const EVEItemFlags flag : { flagCargoHold, flagOreHold, flagGasHold })
+        GetShip()->GetMyInventory()->GetItemsByFlag(flag, found);
+
+    // a station's hangar holds the items of every character in it
+    for (const auto& cur : found)
+        if (cur->typeID() == typeID && cur->ownerID() == GetCharacterID() && cur->quantity() > 0)
+            items.push_back(cur);
+}
+
 void Client::RemoveMissionItem(uint16 typeID, uint32 qty)
 {
-    uint16 count = qty;
-    InventoryItemRef iRef(nullptr);
-    if (sDataMgr.IsStation(m_locationID)) {
-        iRef = sItemFactory.GetStationRef(m_locationID)->GetMyInventory()->GetByTypeFlag(typeID, flagHangar);
-        if (iRef.get() != nullptr) {
-            if (count < iRef->quantity()) {
-                iRef->AlterQuantity(count, true);
-                count = 0;
-            } else {
-                count -= iRef->quantity();
-                iRef->Delete();
-            }
+    std::vector<InventoryItemRef> items;
+    GetMissionItems(typeID, items);
+    for (auto& cur : items) {
+        if (qty == 0)
+            break;
+        const uint32 stack = cur->quantity();
+        if (Mission::RemainingItemQuantity(stack, qty) > 0) {
+            cur->AlterQuantity(-static_cast<int32>(qty), true);
+            qty = 0;
+        } else {
+            qty -= stack;
+            cur->Delete();
         }
     }
-
-    if (count) {
-        iRef = GetShip()->GetMyInventory()->GetByTypeFlag(typeID, flagCargoHold);
-        if (iRef.get() != nullptr){
-            if (count < iRef->quantity()) {
-                iRef->AlterQuantity(count, true);
-                count = 0;
-            } else {
-                count -= iRef->quantity();
-                iRef->Delete();
-            }
-        }
-    }
-    if (count)
-        ;  // make error here for not enough?
 }
 
 bool Client::ContainsTypeQty(uint16 typeID, uint32 qty) const
 {
-    uint16 count = 0;
-    InventoryItemRef iRef(nullptr);
-    // this is for missions....we will have to determine if we have the TOTAL qty desired, in both cargo and hangar
-    if (sDataMgr.IsStation(m_locationID)) {
-        iRef = sItemFactory.GetStationRef(m_locationID)->GetMyInventory()->GetByTypeFlag(typeID, flagHangar);
-        if (iRef.get() != nullptr)
-            count = iRef->quantity();
-    }
-
-    iRef = GetShip()->GetMyInventory()->GetByTypeFlag(typeID, flagCargoHold);
-    if (iRef.get() != nullptr)
-        count += iRef->quantity();
-
-    if (count >= qty)
-        return true;
-    return false;
+    // for missions.  this is the total in both the hangar and the current ship
+    std::vector<InventoryItemRef> items;
+    GetMissionItems(typeID, items);
+    int64 count = 0;
+    for (const auto& cur : items)
+        count += cur->quantity();
+    return count >= qty;
 }
 
 bool Client::StartEncounterMission(MissionOffer& offer)
@@ -2166,28 +2157,9 @@ bool Client::StartEncounterMission(MissionOffer& offer)
     // than a generic entity count that may include non-objective NPCs.
     offer.courierAmount = static_cast<uint16>(pBubble->GetMissionKillsRequired());
 
-    // The mission journal reads its warp destinations from bookmarks, not
-    // directly from destinationID. Use the standard util.KeyVal bookmark
-    // structure used by courier objectives so the site appears in the journal.
     PySafeDecRef(offer.bookmarks);
     offer.bookmarks = new PyList();
-    PyDict* bookmarkData = new PyDict();
-    bookmarkData->SetItemString("itemID", new PyInt(beacon->itemID()));
-    bookmarkData->SetItemString("typeID", new PyInt(EVEDB::invTypes::CosmicAnomaly));
-    bookmarkData->SetItemString("agentID", new PyInt(offer.agentID));
-    bookmarkData->SetItemString("hint", new PyString(beaconName));
-    bookmarkData->SetItemString("locationType", new PyString("objective.target"));
-    bookmarkData->SetItemString("memo", new PyString(""));
-    bookmarkData->SetItemString("created", new PyLong(GetFileTimeNow()));
-    bookmarkData->SetItemString("locationNumber", new PyInt(0));
-    bookmarkData->SetItemString("flag", PyStatic.NewNone());
-    bookmarkData->SetItemString("locationID", new PyInt(m_system->GetID()));
-    bookmarkData->SetItemString("ownerID", new PyInt(m_char->itemID()));
-    bookmarkData->SetItemString("x", new PyFloat(sitePoint.x));
-    bookmarkData->SetItemString("y", new PyFloat(sitePoint.y));
-    bookmarkData->SetItemString("z", new PyFloat(sitePoint.z));
-    bookmarkData->SetItemString("solarsystemID", new PyInt(m_system->GetID()));
-    offer.bookmarks->AddItem(new PyObject("util.KeyVal", bookmarkData));
+    offer.bookmarks->AddItem(MissionDataMgr::MakeSiteBookmark(offer, sitePoint));
 
     return offer.courierAmount > 0;
 }
@@ -2244,6 +2216,10 @@ bool Client::IsMissionComplete(MissionOffer& data)
         case Mission::Type::Trade: {
         } break;
         case Mission::Type::Mining: {
+            return (data.stateID == Mission::State::Accepted
+                && data.courierAmount > 0
+                && m_locationID == data.destinationID
+                && ContainsTypeQty(data.courierTypeID, data.courierAmount));
         } break;
         case Mission::Type::Research: {
         } break;

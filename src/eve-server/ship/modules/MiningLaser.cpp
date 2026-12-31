@@ -261,7 +261,7 @@ void MiningLaser::ProcessCycle(bool abort/*false*/)
     }
     ore->MergeTypesInCargo(m_shipRef.get(), m_holdFlag);
     roidRef->SetAttribute(AttrQuantity, remainingOre);
-    if (!m_iMiner)
+    if (!m_iMiner && !m_gMiner)     // this is the size of an ore asteroid
         roidRef->SetAttribute(AttrRadius, std::exp((remainingOre + 112404.8) / 25000));
     sStatMgr.Add(Stat::oreMined, oreAmount * oreVolume);
 

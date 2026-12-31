@@ -44,7 +44,42 @@ int utils_MissionLifecycleTest(int argc, char* argv[]) {
         selectedExpedition = selectedExpedition || selected == 1;
     }
 
+    MissionOffer mining{};
+    mining.typeID = Mission::Type::Mining;
+    mining.stateID = Mission::State::Offered;
+    mining.courierTypeID = 28617;
+    mining.courierAmount = 40000;
+    mining.destinationID = 60000001;
+    mining.destinationSystemID = 30000001;
+    mining.dungeonLocationID = 140000001;
+    mining.dungeonSolarSystemID = 30000002;
+    MissionOffer courier = mining;
+    courier.typeID = Mission::Type::Courier;
+    MissionOffer encounter = mining;
+    encounter.typeID = Mission::Type::Encounter;
+
+    // The player mines the ore: the agent must not hand it out on acceptance.
+    const bool cargoFromAgent = Mission::AgentSuppliesCargo(courier)
+        && !Mission::AgentSuppliesCargo(mining)
+        && !Mission::AgentSuppliesCargo(encounter);
+
+    // There is a site to warp to only after the mission is accepted.
+    bool siteFound = Mission::SiteBeaconID(mining) == 0;
+    mining.stateID = courier.stateID = encounter.stateID = Mission::State::Accepted;
+    siteFound = siteFound
+        && Mission::SiteBeaconID(mining) == 140000001 && Mission::SiteSystemID(mining) == 30000002
+        && Mission::SiteBeaconID(encounter) == 60000001 && Mission::SiteSystemID(encounter) == 30000001
+        && Mission::SiteBeaconID(courier) == 0;
+
+    // A site always holds more than the agent asks for.
+    const bool enoughOre = mining.courierAmount == 40000
+        && Mission::MiningUnitsPerRock(40000, 6) == 8334
+        && Mission::MiningUnitsPerRock(10, 2) == 7
+        && Mission::MiningUnitsPerRock(20, 1) == 25
+        && Mission::MiningUnitsPerRock(20, 0) == 25;
+
     const bool passed =
+        cargoFromAgent && siteFound && enoughOre &&
         indicesInRange && selectedBlockade && selectedExpedition
         && Mission::RandomCandidateIndex(1) == 0
         && Mission::IsAwaitingAcceptance(Mission::State::Offered)

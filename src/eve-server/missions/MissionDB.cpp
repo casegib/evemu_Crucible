@@ -34,8 +34,8 @@ void MissionDB::LoadMiningData(DBQueryResult& res)
 {
     if (!sDatabase.RunQuery(res,
         "SELECT q.id, q.briefingID, q.name, q.level, q.typeID, q.important, q.storyline, q.itemTypeID, q.itemQty, it.volume, q.rewardISK, q.rewardItemID,"
-        " q.rewardItemQty, q.bonusISK, q.bonusTime, q.sysRange, q.raceID"
-        " FROM qstMining AS q LEFT JOIN invTypes AS it ON it.typeID = itemTypeID WHERE briefingID > 0 AND itemTypeID > 0 AND rewardISK > 0"))
+        " q.rewardItemQty, q.bonusISK, q.bonusTime, q.sysRange, q.raceID, q.rocks, q.briefing"
+        " FROM qstMining AS q INNER JOIN invTypes AS it ON it.typeID = q.itemTypeID WHERE q.briefing IS NOT NULL AND q.itemQty > 0 AND q.rewardISK > 0"))
         codelog(DATABASE__ERROR, "Error in LoadMiningData query: %s", res.error.c_str());
 }
 
@@ -43,6 +43,9 @@ void MissionDB::CreateOfferID(MissionOffer& data)
 {
     DBerror err;
     uint32 uid = 0;
+    // some mission names have an apostrophe
+    std::string name;
+    sDatabase.DoEscapeString(name, data.name);
     if (!sDatabase.RunQueryLID(err, uid,
         "INSERT INTO agtOffers(acceptFee, agentID, characterID, courierAmount, courierTypeID, courierVolume, dateAccepted, dateIssued, destinationID, destinationTypeID, "
         " destinationOwnerID, destinationSystemID, expiryTime, important, storyline, missionID, briefingID, name, offerID, originID, originOwnerID, originSystemID,"
@@ -55,7 +58,7 @@ void MissionDB::CreateOfferID(MissionOffer& data)
         " %u, %u, %u)",
             data.acceptFee, data.agentID, data.characterID, data.courierAmount, data.courierTypeID, data.courierItemVolume, data.dateAccepted, data.dateIssued, data.destinationID,
             data.destinationTypeID, data.destinationOwnerID, data.destinationSystemID, data.expiryTime, (data.important?1:0), data.storyline,
-            data.missionID, data.briefingID, data.name.c_str(), data.offerID, data.originID, data.originOwnerID, data.originSystemID,
+            data.missionID, data.briefingID, name.c_str(), data.offerID, data.originID, data.originOwnerID, data.originSystemID,
             (data.remoteCompletable?1:0), (data.remoteOfferable?1:0), data.rewardISK, data.rewardItemID, data.rewardItemQty,data.rewardLP, data.bonusISK, data.bonusTime,
             data.stateID, data.typeID, data.dungeonLocationID, data.dungeonSolarSystemID))
     {

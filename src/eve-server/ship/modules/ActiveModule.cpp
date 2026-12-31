@@ -778,8 +778,16 @@ void ActiveModule::DeactivateCycle(bool abort/*false*/)
             PyList* list = new PyList();
             std::vector<AsteroidSE*> vList;
             m_sysMgr->GetBeltMgr()->GetList(sBubbleMgr.GetBeltID(m_bubble->GetID()), vList);
+            // the asteroids of a mining mission are not part of a belt
+            if (m_bubble->IsMission()) {
+                std::map<uint32, SystemEntity*> entities;
+                m_bubble->GetAllEntities(entities);
+                for (const auto& cur : entities)
+                    if (cur.second->IsAsteroidSE())
+                        vList.push_back(cur.second->GetAsteroidSE());
+            }
             // when roids are spawned, BeltMgr sets this bubble "IsBelt = true", even in anomalies
-            if (m_bubble->IsBelt()) {
+            if (m_bubble->IsBelt() || m_bubble->IsMission()) {
                 float m_range = GetAttribute(AttrSurveyScanRange).get_float();
                 float distance = 0;
                 for (auto pASE : vList) {

@@ -309,6 +309,7 @@ public:
     void FlushQueue();
 
     //  mission
+    void GetMissionItems(uint16 typeID, std::vector<InventoryItemRef>& items) const;
     void RemoveMissionItem(uint16 typeID, uint32 qty);
     bool ContainsTypeQty(uint16 typeID, uint32 qty) const;
     bool IsMissionComplete(MissionOffer& data);

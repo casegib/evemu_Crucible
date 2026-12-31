@@ -101,6 +101,12 @@ static bool IsSecurityMissionDivision(uint32 divisionID)
     }
 }
 
+static bool IsMiningMissionDivision(uint32 divisionID)
+{
+    return divisionID == 14     // Mining
+        || divisionID == 23;    // Mining, since the divisions were merged
+}
+
 Agent::Agent(uint32 id)
 : m_agentID(id), m_agentData{}
 {
@@ -133,8 +139,15 @@ bool Agent::MakeOffer(uint32 charID, MissionOffer& offer)
     const uint32 completedLevel0 = (securityAgent
         ? MissionDB::GetCompletedStarterMissionCount(charID) : 3);
     const bool starterMission = securityAgent && completedLevel0 < 3;
-    const uint8 missionType = (securityAgent ? Mission::Type::Encounter : Mission::Type::Courier);
     const uint8 missionLevel = (starterMission ? 0 : m_agentData.level);
+    // The ore is handed in at the agent's own station. Storyline and epic arc
+    // agents have other missions, and there are none for level 5.
+    const bool miningAgent = IsMiningMissionDivision(m_agentData.divisionID)
+        && (m_agentData.typeID == Agents::Type::Basic || m_agentData.typeID == Agents::Type::Event)
+        && IsStationID(m_agentData.stationID)
+        && sMissionDataMgr.HasMiningMission(m_agentData.level, m_agentData.raceID, m_important);
+    const uint8 missionType = (securityAgent ? Mission::Type::Encounter
+        : (miningAgent ? Mission::Type::Mining : Mission::Type::Courier));
 
     // Offers are tracked per agent. Do not block every other security agent
     // just because this character has an active Level 0 offer from a different
@@ -168,6 +181,17 @@ bool Agent::MakeOffer(uint32 charID, MissionOffer& offer)
         offer.courierTypeID = 0;
         offer.courierAmount = 0;
         offer.courierItemVolume = 0.0f;
+    } else if (missionType == Mission::Type::Mining) {
+        StationData station = StationData();
+        if (!stDataMgr.GetStationData(m_agentData.stationID, station))
+            return false;
+        offer.destinationID = station.stationID;
+        offer.destinationTypeID = station.typeID;
+        offer.destinationOwnerID = station.corporationID;
+        offer.destinationSystemID = station.systemID;
+        // The asteroids are placed when the mission is accepted.
+        offer.dungeonLocationID = 0;
+        offer.dungeonSolarSystemID = m_agentData.solarSystemID;
     } else {
         sMapData.GetMissionDestination(this, missionType, offer);
         if (offer.destinationID == 0) {
