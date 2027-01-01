@@ -29,6 +29,19 @@
 
 #include "character/PaperDollDB.h"
 
+PyRep* PaperDollDB::GetPaperDollData(uint32 charID) const {
+    PyRep* appearance = GetPaperDollAvatar(charID);
+    if (appearance == nullptr)
+        return PyStatic.NewNone();
+
+    PyDict* args = new PyDict;
+    args->SetItemString( "colors", GetPaperDollAvatarColors(charID) );
+    args->SetItemString( "modifiers", GetPaperDollAvatarModifiers(charID) );
+    args->SetItemString( "appearance", appearance );
+    args->SetItemString( "sculpts", GetPaperDollAvatarSculpts(charID) );
+    return new PyObject("util.KeyVal", args);
+}
+
 PyRep* PaperDollDB::GetPaperDollAvatar(uint32 charID) const {
 
     DBQueryResult res;
@@ -40,7 +53,8 @@ PyRep* PaperDollDB::GetPaperDollAvatar(uint32 charID) const {
     }
 
 	DBResultRow row;
-	res.GetRow(row);
+	if (!res.GetRow(row))
+		return nullptr;     // no body was saved for this character
 
 	return DBRowToRow(row, "util.Row");
 }
