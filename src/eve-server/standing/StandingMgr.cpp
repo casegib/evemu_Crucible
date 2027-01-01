@@ -10,6 +10,7 @@
   */
 
 
+#include "EVE_AgentHelpers.h"
 #include "StandingMgr.h"
 
 /*
@@ -64,5 +65,12 @@ void StandingMgr::UpdateStandings(uint32 fromID, uint32 toID, uint16 eventType, 
 {
     StandingDB::UpdateStanding(fromID, toID, amount);
     StandingDB::SaveStandingChanges(fromID, toID, eventType, amount, msg);
+}
+
+void StandingMgr::UpdateMissionStanding(uint32 fromID, uint32 toID, uint16 eventType, double change, std::string msg)
+{
+    const double standing = StandingDB::GetStanding(fromID, toID);
+    StandingDB::UpdateStanding(fromID, toID, EvEAgent::StandingAfterChange(standing, change) - standing);
+    StandingDB::SaveStandingChanges(fromID, toID, eventType, change, msg);
 }
 

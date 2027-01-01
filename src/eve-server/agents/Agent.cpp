@@ -29,6 +29,7 @@
 #include "../station/StationDataMgr.h"
 #include "../map/MapData.h"
 
+#include "EVE_AgentHelpers.h"
 #include "agents/Agent.h"
 #include "agents/AgentDB.h"
 #include "../Client.h"
@@ -663,6 +664,12 @@ uint32 Agent::GetStandingsRsp(uint32 charID)
 }
 
 
+int64 Agent::GetDeclineTimeRemaining(uint32 charID)
+{
+    return EvEAgent::DeclineTimeRemaining(
+        StandingDB::GetLastChangeTime(m_agentID, charID, Standings::MissionDeclined), GetFileTimeNow());
+}
+
 void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*false*/)
 {
     /*
@@ -680,6 +687,13 @@ void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*fals
                         */
     Character* pChar = pClient->GetChar().get();
     uint32 charID = pChar->itemID();
+
+    std::string msg = "Status Change for Mission ";
+    if (eventID == Standings::MissionDeclined && GetDeclineTimeRemaining(charID) == 0) {
+        // The first one costs nothing. It is only written down, for the next one.
+        StandingDB::SaveStandingChanges(m_agentID, charID, eventID, 0.0f, msg + "decline from " + m_agentData.name);
+        return;
+    }
 
     float charStanding = StandingDB::GetStanding(m_agentID, charID);
     float bonus = EvEMath::Agent::GetStandingBonus(charStanding, m_agentData.factionID, pChar->GetSkillLevel(EvESkill::Connections), pChar->GetSkillLevel(EvESkill::Diplomacy), pChar->GetSkillLevel(EvESkill::CriminalConnections));
@@ -699,7 +713,6 @@ void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*fals
     if (important)
         newStanding *= sConfig.standings.ImportantMissionBonus;
 
-    std::string msg = "Status Change for Mission ";
     switch (eventID) {
         case Standings::MissionFailedRollback: {
             msg += "failed ";
@@ -719,8 +732,7 @@ void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*fals
         } break;
         case Standings::MissionDeclined: {
             msg += "decline ";
-            // test for mission declined in last 4 hours
-            //newStanding *= sConfig.standings.MissionDeclined;
+            newStanding *= sConfig.standings.MissionDeclined;
         } break;
         case Standings::MissionFailure: {
             msg += "failure ";
@@ -738,7 +750,7 @@ void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*fals
         std::vector<Client*> clientVec;
         sFltSvc.GetFleetClientsInSystem(pClient, clientVec);
         for (auto cur : clientVec) {
-            sStandingMgr.UpdateStandings(m_agentID, cur->GetCharacterID(), eventID, fleetStanding, msg);
+            sStandingMgr.UpdateMissionStanding(m_agentID, cur->GetCharacterID(), eventID, fleetStanding, msg);
             PyTuple* agent = new PyTuple(5);
                 agent->SetItem(0, new PyInt(m_agentID));
                 agent->SetItem(1, new PyInt(cur->GetCharacterID()));
@@ -754,14 +766,14 @@ void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*fals
         }
     }
 
-    sStandingMgr.UpdateStandings(m_agentID, charID, eventID, newStanding, msg);
-    sStandingMgr.UpdateStandings(m_agentData.corporationID, charID, eventID, newStanding * sConfig.standings.ACorp2CharMissionMultiplier, msg);
-    sStandingMgr.UpdateStandings(m_agentData.factionID, charID, eventID, newStanding * sConfig.standings.AFaction2CharMissionMultiplier, msg);
+    sStandingMgr.UpdateMissionStanding(m_agentID, charID, eventID, newStanding, msg);
+    sStandingMgr.UpdateMissionStanding(m_agentData.corporationID, charID, eventID, newStanding * sConfig.standings.ACorp2CharMissionMultiplier, msg);
+    sStandingMgr.UpdateMissionStanding(m_agentData.factionID, charID, eventID, newStanding * sConfig.standings.AFaction2CharMissionMultiplier, msg);
 
     if (IsPlayerCorp(pClient->GetCorporationID())) {
-        sStandingMgr.UpdateStandings(m_agentID, pClient->GetCorporationID(), eventID, newStanding * sConfig.standings.Agent2PCorpMissionMultiplier, msg);
-        sStandingMgr.UpdateStandings(m_agentData.corporationID, pClient->GetCorporationID(), eventID, newStanding * sConfig.standings.ACorp2PCorpMissionMultiplier, msg);
-        sStandingMgr.UpdateStandings(m_agentData.factionID, pClient->GetCorporationID(), eventID, newStanding * sConfig.standings.AFaction2PCorpMissionMultiplier, msg);
+        sStandingMgr.UpdateMissionStanding(m_agentID, pClient->GetCorporationID(), eventID, newStanding * sConfig.standings.Agent2PCorpMissionMultiplier, msg);
+        sStandingMgr.UpdateMissionStanding(m_agentData.corporationID, pClient->GetCorporationID(), eventID, newStanding * sConfig.standings.ACorp2PCorpMissionMultiplier, msg);
+        sStandingMgr.UpdateMissionStanding(m_agentData.factionID, pClient->GetCorporationID(), eventID, newStanding * sConfig.standings.AFaction2PCorpMissionMultiplier, msg);
     }
 
     PyTuple* agent = new PyTuple(5);
@@ -773,13 +785,13 @@ void Agent::UpdateStandings(Client* pClient, uint8 eventID, bool important/*fals
     PyTuple* corp = new PyTuple(5);
         corp->SetItem(0, new PyInt(m_agentData.corporationID));
         corp->SetItem(1, new PyInt(charID));
-        corp->SetItem(2, new PyFloat(newStanding /4));
+        corp->SetItem(2, new PyFloat(newStanding * sConfig.standings.ACorp2CharMissionMultiplier));
         corp->SetItem(3, new PyInt(-1));
         corp->SetItem(4, PyStatic.NewOne());
     PyTuple* faction = new PyTuple(5);
         faction->SetItem(0, new PyInt(m_agentData.factionID));
         faction->SetItem(1, new PyInt(charID));
-        faction->SetItem(2, new PyFloat(newStanding /8));
+        faction->SetItem(2, new PyFloat(newStanding * sConfig.standings.AFaction2CharMissionMultiplier));
         faction->SetItem(3, new PyInt(-1));
         faction->SetItem(4, PyStatic.NewOne());
     PyList* list = new PyList();

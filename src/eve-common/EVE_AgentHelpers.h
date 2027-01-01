@@ -32,6 +32,29 @@ inline bool BonusWithinDeadline(double acceptedAt, uint16_t bonusMinutes,
         && BonusTimeRemaining(acceptedAt, bonusMinutes, completedAt) > 0;
 }
 
+// Standing after a mission, on the scale of -10 to 10. The change is a fraction,
+// as the client gets it: 0.01 closes 1% of the distance to 10. The client works
+// out the new standing in the same way, and reads the saved one at login.
+inline double StandingAfterChange(double standing, double change) {
+    if (!std::isfinite(standing) || !std::isfinite(change))
+        return standing;
+    if (change > 0.0 && standing < 10.0)
+        return std::min(10.0, 10.0 * (1.0 - (1.0 - standing / 10.0) * (1.0 - change)));
+    if (change < 0.0 && standing > -10.0)
+        return std::max(-10.0, 10.0 * (standing / 10.0 + (1.0 + standing / 10.0) * change));
+    return standing;
+}
+
+// An agent forgives one declined offer in four hours. This is the time left
+// until the next one is free, or 0. Times are FILETIME.
+inline int64_t DeclineTimeRemaining(double lastDeclined, double now) {
+    const double duration = 4.0 * 60 * 60 * 10000000;
+    if (!std::isfinite(lastDeclined) || !std::isfinite(now) || lastDeclined <= 0.0)
+        return 0;
+    const double remaining = duration - (now - lastDeclined);
+    return remaining > 0.0 ? static_cast<int64_t>(std::min(remaining, duration)) : 0;
+}
+
 inline uint32_t SupportedPortraitSize(uint32_t size) {
     // The current image CDN supports powers-of-two sizes; Crucible also asks
     // for 40px and 50px agent portraits.

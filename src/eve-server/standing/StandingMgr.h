@@ -38,6 +38,8 @@ public:
 
 
     void                UpdateStandings(uint32 fromID, uint32 toID, uint16 eventType, double amount, std::string msg);
+    // for missions.  the change is a fraction, see EvEAgent::StandingAfterChange()
+    void                UpdateMissionStanding(uint32 fromID, uint32 toID, uint16 eventType, double change, std::string msg);
 
 protected:
     void                Populate();
