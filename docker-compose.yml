@@ -84,6 +84,22 @@ services:
       - MARIADB_PASSWORD=${MARIADB_PASSWORD:-evemu}
       - MARIADB_DATABASE=${MARIADB_DATABASE:-evemu}
 
+  # Downloads the portraits of NPC agents. Not started by a plain "docker compose up".
+  # See tools/agent-portraits/README.md.
+  agent-portraits:
+    build: tools/agent-portraits
+    profiles: ["tools"]
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - MARIADB_HOST=db
+      - MARIADB_USER=${MARIADB_USER:-evemu}
+      - MARIADB_PASSWORD=${MARIADB_PASSWORD:-evemu}
+      - MARIADB_DATABASE=${MARIADB_DATABASE:-evemu}
+    volumes:
+      - image_cache:/app/image_cache
+
 volumes:
   db:
   server_cache:

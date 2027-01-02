@@ -32,6 +32,8 @@
 class PaperDollDB: public ServiceDB
 {
 public:
+    // Everything the client needs to draw the body, or None if none was saved.
+    PyRep* GetPaperDollData(uint32 charID) const;
     PyRep* GetPaperDollAvatar(uint32 charID) const;
     PyRep* GetPaperDollAvatarColors(uint32 charID) const;
     PyRep* GetPaperDollPortraitData(uint32 charID) const;

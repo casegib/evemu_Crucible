@@ -44,7 +44,7 @@ PyResult PaperDollService::GetPaperDollData(PyCallArgs &call, PyInt* characterID
     call.Dump(PLAYER__CALL_DUMP);
     // this is called when viewing full body of a character.
 
-    return m_db.GetPaperDollAvatarColors(characterID->value());
+    return m_db.GetPaperDollData(characterID->value());
 }
 
 PyResult PaperDollService::ConvertAndSavePaperDoll(PyCallArgs &call) {
@@ -99,12 +99,5 @@ PyResult PaperDollService::GetMyPaperDollData(PyCallArgs &call, PyInt* character
 {
     call.Dump(PLAYER__CALL_DUMP);
 
-	PyDict* args = new PyDict;
-
-	args->SetItemString( "colors", m_db.GetPaperDollAvatarColors(call.client->GetCharacterID()) );
-	args->SetItemString( "modifiers", m_db.GetPaperDollAvatarModifiers(call.client->GetCharacterID()) );
-	args->SetItemString( "appearance", m_db.GetPaperDollAvatar(call.client->GetCharacterID()) );
-	args->SetItemString( "sculpts", m_db.GetPaperDollAvatarSculpts(call.client->GetCharacterID()) );
-
-    return new PyObject("util.KeyVal", args);
+    return m_db.GetPaperDollData(call.client->GetCharacterID());
 }
